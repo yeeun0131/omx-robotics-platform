@@ -170,6 +170,113 @@ OMX 프로젝트(`/home/lye/OMX`) 개발·설치·연동 과정에서 발생한 
 
 ---
 
+## 14. 펜 드로잉 상단 내비게이션 탭 버튼 세로 잘림
+
+- **발생 시점**: 펜 드로잉 화면(`twin_drawing/web/drawing.html`) 진입 시
+- **증상**: 우측 패널(`#panel`) 상단의 `팔 두 개 / 휴머노이드 / 펜 드로잉` 탭 버튼 높이가 세로로 압축되며 버튼 하단 글자가 잘림.
+- **원인**: `#panel`이 세로 flex 컨테이너(`display: flex; flex-direction: column`)로 설정되어 있으나, `<nav class="studio-nav-3">`에 `overflow: hidden`만 있고 `flex-shrink: 0`이 빠져 있어 내부 스크롤 콘텐츠가 길어질 때 높이가 축소됨.
+- **해결**:
+  - `twin_drawing/web/style.css`에 `#panel > h1, #panel > nav, #panel > #studio-toast { flex-shrink: 0; }` 추가.
+
+---
+
+## 15. 실물 OMX-F 모터 기종 혼합(`XL430-W250` 전류 제어 미지원)으로 인한 중력보상 방식 제약
+
+- **발생 시점**: 실물 OMX-F(`/dev/ttyACM0`, OpenRB-150)에 URDF 기반 중력보상 및 RAM 소프트게인 설계 시
+- **증상**: `dxl.py`로 실제 모터 모델(주소 `0`)과 운영 모드(주소 `11`)를 조회한 결과, ID 11~13은 `XL430-W250`(모드 `4/3`, 전류 센서 없음), ID 14~15는 `XL330-M288`(모드 `3`), ID 16(그리퍼)만 모드 `5`(전류 기반 위치 제어)로 확인되어 팔 관절 전체에 전류/토크 직접 제어 불가.
+- **원인**: `XL430-W250`은 하드웨어적으로 전류 제어(모드 `0`, `5`)를 지원하지 않음.
+- **해결**:
+  - `rt_controller/src/gravity.rs`: `omx_f.urdf`의 `link1~7` 질량·CoM 기반 해석적 중력 토크 $\tau_g(q)$를 계산하되, 팔 관절(ID 11~15)은 위치 제어 처짐 보상 오프셋 $\Delta q_g = \text{clip}(\tau_g / K_p)$로 적용하도록 설계.
+
+---
+
+## 16. Mock `ros2_control` 외부 PID 발산 진동 및 Jazzy `JointTrajectoryController` 종단 속도 거부
+
+- **발생 시점**: Rust 실시간 제어기(`omx_rt_ctrl`)를 `omx_f.launch.py use_mock_hardware:=true`에 연동해 도형을 그릴 때
+- **증상**:
+  1. 초기 연동 시 팔이 제자리에서 심하게 떨리며 공중에 궤적 점이 사방으로 흩뿌려짐.
+  2. 보간 개선을 위해 `JointTrajectoryPoint.velocities`를 채워 보내자 팔이 미세하게 부들부들거리기만 하고 이동하지 않음.
+- **원인**:
+  1. 물리 관성·중력 처짐이 없고 약 20 ms 통신 지연만 있는 Mock 위치 추종기에 `pid_kp = 1.1`과 중력 오프셋을 그대로 적용해 이산 피드백이 발산($|K_p| > 1$).
+  2. ROS 2 Jazzy의 `JointTrajectoryController`는 기본 설정(`allow_nonzero_velocity_at_trajectory_end: false`)상 마지막 점의 `velocities`가 0이 아닌 궤적 메시지를 전량 거부(드랍)함.
+- **해결**:
+  - `rt_controller/src/daemon.rs`: `--mock` / `--real` 모드 분리 및 지연 환경 안정 이득(`pid_kp < 0.3`) 적용, Mock 모드에서는 중력 오프셋 비활성화.
+  - `twin_drawing/ros_nodes/omx_rt_bridge_node.py`: `JointTrajectoryPoint.velocities`를 비우고 `positions`와 `time_from_start`만 전송하도록 수정.
+
+---
+
+## 17. Rust RT 데몬 UDP 포트 충돌(`<defunct>`) 및 실물 USB↔ROS Mock 화면 깜빡임
+
+- **발생 시점**: `전체 실행` 재실행 및 실물 OMX-F USB가 꽂힌 상태에서 Mock 시뮬레이션 구동 시
+- **증상**:
+  1. 새 `T3` 실행 시 `omx_rt_ctrl`이 `<defunct>`로 즉시 종료되어 팔이 접힌 초기 자세에서 움직이지 않음.
+  2. Mock 시뮬레이션으로 원을 그리는 동안 3D 화면의 팔이 0.5초마다 `[접힌 자세 ↔ 원 그리는 자세]`로 번갈아 깜빡임.
+- **원인**:
+  1. 이전 `omx_rt_bridge_node`/`omx_rt_ctrl` 프로세스가 UDP 포트(`18701/18702`)를 점유한 채 남아 새 데몬 바인딩 실패.
+  2. 호스트 `server.py`가 50 Hz로 읽는 실물 USB(`/dev/ttyACM0`, 접힌 자세)와 Docker ROS 브리지가 30 Hz로 보내는 Mock 시뮬레이션 각도가 동시에 `Hub.arms['omx_f']`를 덮어씀.
+- **해결**:
+  - `twin_drawing/studio_api.py`: `T3` 실행 전 기존 `omx_rt_bridge_node|omx_rt_ctrl` 자동 종료 추가.
+  - `twin_drawing/server.py`: `Hub`에 `ros_ts` 타임스탬프를 추가해 ROS 2 브리지 활성 중(1초 이내)에는 USB 직접 읽기가 화면을 덮어쓰지 않도록 방지.
+
+---
+
+## 18. 공중 접근 구간 불필요한 펜 선 그려짐 및 `공중에서도 궤적 남기기` 체크박스 미작동
+
+- **발생 시점**: Rust 제어기로 3D 큐브 드로잉 및 `공중에서도 궤적 남기기` 옵션 테스트 시
+- **증상**:
+  1. 홈 자세에서 큐브 시작점으로 공중 이동하는 구간에 원치 않는 파란 선이 그려짐.
+  2. 반대로 `공중에서도 궤적 남기기` 체크박스를 켜도 공중 이동 시 궤적이 남지 않음.
+- **원인**:
+  1. `omx_rt_bridge_node.py`가 `pen != last_pen`일 때만 `/pen_down`을 발행해, 시작 직후 `APPROACH`/`LANDING`(`False → False`)에서 `/pen_down = False`가 발행되지 않아 `ros_bridge_node.py`의 `pen` 상태가 `None` 폴백으로 유지됨.
+  2. `twin_drawing/web/drawing3d.js`의 `update()`에서 `else if (this.penSignal !== null)`이 `else if (this.alwaysDraw)`보다 먼저 평가되어 체크박스가 무시됨.
+- **해결**:
+  - `twin_drawing/ros_nodes/omx_rt_bridge_node.py`: 미션·홈 시작 시 즉시 `/pen_down = False`를 발행하고, 10 Hz 주기로 현재 `/pen_down` 상태를 재발행.
+  - `twin_drawing/web/drawing3d.js`: `this.alwaysDraw` 분기를 `this.penSignal !== null`보다 앞으로 이동해 사용자 체크박스가 최우선 적용되도록 수정.
+
+---
+
+## 19. 실물 OMX-F `SetDataToDxl` 서비스 호출 시 전체 토크 강제 해제(팔 쓰러짐)
+
+- **발생 시점**: 실물 모드(`mock_hardware:=false`)로 `T0→T1→T2→T3` 실행 시
+- **증상**: `T1` 초기 동작 도중 `T3`가 켜지는 순간 6개 모터 토크가 모두 풀리며 팔이 툭 쓰러짐(`/dynamixel_hardware_interface/dxl_state` 확인 시 `comm_state: 0`, `dxl_hw_state: 0`, `torque_state: [false × 6]`).
+- **원인**: ROBOTIS `dynamixel_hardware_interface`의 `Dynamixel::WriteItemBuf()`(`dynamixel.cpp:789-802`)가 `SetDataToDxl`로 항목을 쓸 때 RAM/EEPROM 구분 없이 무조건 `Torque Enable = OFF`를 먼저 전송하고 다시 켜지 않는 구조임.
+- **해결**:
+  - `twin_drawing/ros_nodes/omx_rt_bridge_node.py`: 로봇 동작 중 `SetDataToDxl` 런타임 호출을 완전 제거.
+  - `rt_controller/src/controller.rs`, `rt_controller/src/daemon.rs`: 모터 토크를 유지한 채 250 Hz Rust 내부 PID/피드포워드 강성을 상태별로 Smoothstep 스케일링하는 토크 안전 소프트게인으로 전환.
+
+---
+
+## 20. 실물 원형 드로잉 찌그러짐(`joint4` 92.4° 물리 한계) 및 `joint1` 토크 미인가
+
+- **발생 시점**: 실물 OMX-F로 동그라미 드로잉 테스트 시
+- **증상**:
+  1. 원의 위쪽(로봇 몸체 근접 구간)이 납작하게 찌그러짐. `/arm_controller/controller_state` 확인 결과 `joint1·2·3·5`는 `0.1°` 이내로 추종하나 `joint4(ID 14)`만 목표 `1.730 rad(99.1°)` 대비 `1.612 rad(92.4°)`에 고정됨.
+  2. 이후 `joint1(ID 11)` 토크가 풀린 상태에서 동그라미가 X축 일직선으로만 그려짐.
+- **원인**:
+  1. 펜 끝 35 mm 돌출(`PEN_TIP_EXT_M = 0.035`) + 수직 `pitch = 90°` 조합에서 근접 구간 `joint4`가 `XL330` 실제 한계(`~92.4°`)를 초과함.
+  2. `ID 11` 모터의 `Torque Enable`이 꺼진 상태로 구동되어 베이스 좌우 회전이 누락됨.
+- **해결**:
+  - `rt_controller/src/kinematics.rs`: 기본 펜 피치 각도를 `90° → 76°`(`DEFAULT_PEN_PITCH_RAD`)로, `JOINT_MAX[3]`을 `91°`로 조정해 전 작업 영역에서 `joint4`가 한계에 닿지 않도록 수정 (`joint4` 오차 `0.06°` 확인).
+  - `T1` 재기동으로 `ID 11` 토크 정상 인가 확인.
+
+---
+
+## 21. 실물 이동 중 부들부들 진동 및 과도한 PID 하향 시 `omx_ai` 초기 자세 미완료
+
+- **발생 시점**: 실물 OMX-F 드로잉·일반 이동 및 `omx_ai.launch.py`(리더+팔로워) 실행 시
+- **증상**:
+  1. 실물 팔이 움직이는 동안 지속적으로 부들부들 떨림.
+  2. 떨림을 줄이려 모터 게인을 `P=700, I=80, D=400`으로 낮추자 `omx_ai.launch.py` 실행 시 2번 어깨가 목표 `-1.57 rad`까지 못 접히고 `-1.36 rad`에서 멈춰 `joint_trajectory_executor`가 끝나지 않아 리더 팔(`omx_l_leader_ai`)이 시작되지 않음.
+- **원인**:
+  1. `omx_f.ros2_control.xacro` 기본값(`Position P=1000, I=1000, D=1200`)의 I/D 게인이 과도하게 높아 진동이 증폭되었고, 10~50 Hz 궤적 덮어쓰기(preemption)가 모터 내부 `Profile Velocity(50 ms)`와 충돌함.
+  2. `P=700, I=80`은 접힌 끝단 도달 허용 오차(`epsilon = 0.15 rad`)를 만족하기에 정적 유지력이 부족함.
+- **해결**:
+  - `rt_controller/src/daemon.rs`, `twin_drawing/ros_nodes/omx_rt_bridge_node.py`: 중간 덮어쓰기를 없애고 완성된 연속 스플라인+중력보상 전체 궤적을 1회 통째로(`FULLTRAJ`) 전송하도록 변경.
+  - 컨테이너 `omx_f.ros2_control.xacro`: 균형값(`Position P=950, I=300, D=500`, `Profile=50/25`) 적용 및 `.bak` 백업.
+  - `twin_drawing/studio_api.py`, `twin_drawing/web/terminal-panel.js`: 웹에서 **초기 순정 PID (`P1000·I1000·D1200`) ↔ 흔들림 개선 PID (`P950·I300·D500`)**를 원클릭 전환할 수 있는 버튼 추가.
+
+---
+
 ## 새 트러블슈팅 기록 템플릿
 
 ```markdown
