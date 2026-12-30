@@ -1,111 +1,80 @@
-# OMX 디지털 트윈
+# OMX Unified Robotics Automation Platform
 
-ROBOTIS OMX-F(팔로워)와 OMX-L(리더)의 가상 로봇을 한 화면에서 움직이는 프로그램입니다.
-`run.sh`는 실물 팔의 각도를 읽기만 합니다. 실물 OMX-F를 움직이려면 ROS 2로 실행하는 `run_ros.sh`를 씁니다.
+> **ROBOTIS OMX-F (5-DOF + Gripper)** 를 위한 산업용 웹/태블릿 티칭펜던트 · 디지털 트윈 · 펜 드로잉 · 비전(Color / YOLO) · LeRobot ACT 모방학습 통합 플랫폼
 
-## 실행 (Ubuntu 24.04)
+상용 협동로봇(두산 로보틱스 `Dr.Dart-Platform / DRL`, 한화 `Rodi`, UR `PolyScope`, HD현대 `Hi6`, 뉴로메카 `Indy`, 레인보우 `RB`)의 실무 제어 환경과 프로그래밍 워크플로우를 벤치마킹해, 오픈소스 매니퓰레이터 **OMX-F** 위에서 **시뮬레이션부터 실물 자동화 실험까지 단일 서버(`:8100`)로 통합 구현**한 프로젝트입니다.
 
-추가 설치 없이 Ubuntu 기본 Python과 브라우저로 실행됩니다. 인터넷 연결도 필요 없습니다.
+---
 
-    bash run.sh          # 포트를 바꾸려면 bash run.sh 9000
+## 주요 기능
 
-브라우저에서 http://localhost:8000 을 엽니다.
+1. **멀티 제조사 웹/태블릿 티칭펜던트 (`pendant/`)**
+   - **실무 태블릿 HMI**: 상단 화면 전환 스위처(`티칭 펜던트` · `디지털 트윈` · `펜 드로잉`), 우측 코너 대형 원형 `E-STOP`, 하단 장갑 터치 대응 속도/서보/3PE/정지 바, 온스크린 넘패드, 0.22s Jog Watchdog.
+   - **기구학 & 모션 제어**: 5-DOF FK/IK, `movej`(관절 보간) · `movel`(2mm 직교 직선 보간 + 특이점/바닥 Z 안전 가드), `Base / User / Tool` 좌표계, 다중 TCP 관리.
+   - **Task Editor & 멀티 제조사 IR**: 블록 트리 ↔ 스크립트 양방향 편집 (`Play / Pause / Stop / Step`, `IF/ELSE`, `REPEAT`, `Suppress`, 변수 워치) 및 Doosan DRL / Hanwha Rodi / URScript / Hyundai / Neuromeka / Rainbow 문법 실시간 변환.
+2. **Digital I/O 시뮬레이터 (`pendant/backend/hal/`)**
+   - `16ch DI / 16ch DO` + 플랜지 I/O(그리퍼), 사용자 신호 라벨 영속 저장, `set_digital_output`, `get_digital_input`, 비동기 타임아웃 분기 지원 `wait_digital_input`.
+3. **Vision Studio — Color · 커스텀 YOLO · 4점 캘리브레이션 (`pendant/backend/vision/`)**
+   - 순수 Python V4L2 USB 카메라 제어(자동/수동 노출, 게인, 밝기, 화이트밸런스) 및 오프라인 가상 테스트 장면.
+   - 4점 평면 호모그래피 캘리브레이션 (`Pixel (u, v, θ) → Robot Task posx`).
+   - 색상·형상 기반 `PASS/FAIL` 판정 및 커스텀 **YOLO (ONNX Runtime)** 검출기 전환 + 학습용 데이터셋 원클릭 촬영.
+4. **LeRobot ACT 모방학습 & 원클릭 시스템 준비 (`pendant/backend/integrations/`, `hal/`)**
+   - Cyclo Intelligence / LeRobot ACT 체크포인트(`run_policy`)를 티칭펜던트 프로그램 안에서 직접 호출하고, `E-STOP`과 안전 연동.
+   - 상단 `🚀 시스템 준비` 버튼으로 Docker · Zenoh(`7447`) · Cyclo(`ROS_DOMAIN_ID=38`) · OMX-F 드라이버 자동 기동.
+5. **디지털 트윈 & 펜 드로잉 (`twin_drawing/`, `rt_controller/`)**
+   - Three.js 기반 OMX-L/OMX-F 실시간 3D 디지털 트윈, 3D 펜 궤적(Pen Trail), Rust 실시간 드로잉 컨트롤러(`rt_controller/`).
 
-Claude 앱의 미리보기처럼 WebGL이 꺼진 창에서는 3D 화면이 나오지 않습니다. Chrome이나 Firefox에서 여세요.
+---
 
-## 실물 연동
+## 시스템 아키텍처
 
-두 팔의 전원을 켜고 USB를 연결하면 모터 ID(OMX-F 11~16, OMX-L 1~6)로 팔을 구분해 자동으로 화면에 반영합니다.
-`실물 따라가기`를 끄면 다시 슬라이더로 움직일 수 있습니다.
-화면의 지연은 PC가 모터에 각도를 요청한 때부터 브라우저가 값을 받을 때까지의 시간입니다.
+```text
+OMX/
+├── README.md                  # 프로젝트 문서
+├── .gitignore                 # 캐시, 빌드 산출물, 대용량 이미지/모델 제외
+├── run.sh                     # 통합 단일 실행 진입점 (http://localhost:8100)
+│
+├── pendant/                   # 티칭펜던트 & 통합 서버
+│   ├── run.sh                 # .venv 자동 감지 실행기
+│   ├── backend/
+│   │   ├── core/              # server.py (HTTP/SSE), controller.py (100Hz FSM), program_runner.py
+│   │   ├── motion/            # kinematics.py (5-DOF FK/IK), motion_planner.py, dialects.py
+│   │   ├── hal/               # hardware_hal.py (Virtual/ROS2), io_manager.py, bringup_manager.py
+│   │   ├── vision/            # camera.py (V4L2), vision.py (Homography), yolo_detector.py (ONNX)
+│   │   └── integrations/      # policy_bridge.py (LeRobot ACT), twin_bridge.py (Studio 연동)
+│   ├── frontend/              # 오프라인 웹/태블릿 UI (HTML/CSS/ES Modules + Three.js)
+│   ├── data/                  # workcell.json, programs/*.json, dataset/images/
+│   ├── models/                # 커스텀 YOLO .onnx 모델 저장 위치
+│   └── tests/                 # 자동 단위·통합 테스트 (test_phase1~4.py, 34 tests)
+│
+├── twin_drawing/              # 디지털 트윈 & 펜 드로잉 모듈
+│   ├── server.py, studio_api.py, dxl.py, ros_link.py, teleop.py
+│   ├── ros_nodes/             # ROS 2 브리지, 펜 궤적, 도형 생성 노드
+│   └── web/                   # 3D 디지털 트윈(index.html), 펜 드로잉(drawing.html), URDF/STL
+│
+├── rt_controller/             # Rust 100Hz 실시간 드로잉 컨트롤러
+└── scripts/                   # ROS 2 설치 및 보조 실행 스크립트
+```
 
-- 포트 권한 오류: `sudo usermod -aG dialout $USER` 실행 후 재시작
-- 포트를 다른 프로그램이 쓰는 경우: DYNAMIXEL Wizard, ROS 등을 먼저 종료
+---
 
-## 실제 OMX-F 조종 (ROS 2 Jazzy)
+## 빠른 실행
 
-    bash install_ros.sh   # 처음 한 번만
-    bash run_ros.sh
+### 1. 통합 서버 실행 (PC + 태블릿 Wi-Fi 동시 접속)
+```bash
+bash ./run.sh            # 기본 0.0.0.0:8100
+bash ./run.sh 8200       # 포트 변경
+```
+- PC 브라우저: `http://localhost:8100`
+- 태블릿 브라우저(같은 Wi-Fi): 터미널에 출력되는 `http://<LAN_IP>:8100`
+- 상단 좌측 토글에서 **`⚙ 티칭 펜던트` · `✦ 디지털 트윈` · `✎ 펜 드로잉`** 즉시 전환 가능
 
-`실제 OMX-F 조종`에서 시작을 누르면 실제 OMX-F가 OMX-L을 따라 움직입니다.
-로보티즈 공식 드라이버(`omx_f_follower_ai.launch.py`)를 쓰고, `/joint_states`를 받아
-`/leader/joint_trajectory`로 목표를 보냅니다. 안전 규칙과 숫자는 `teleop.py`에 있습니다.
+### 2. 자동 테스트 실행 (34개 단위·통합 테스트)
+```bash
+cd pendant
+python3 -m unittest discover -s tests -p "test_phase*.py" -v
+```
 
-- 관절 속도: 느리게 20도/초, 보통 60도/초. 관절마다 움직일 수 있는 범위도 제한합니다.
-- 자동 정지: OMX-L이나 OMX-F 연결이 끊길 때, 브라우저를 닫을 때, 팔이 걸려 명령을 못 따라갈 때
-- 바닥 근처에서는 더 내려가지 않습니다. 바닥은 OMX-F 받침대 아랫면과 같은 높이라고 가정합니다.
-- **막지 못하는 것:** 팔끼리, 자기 몸, 주변 물건과의 충돌. 항상 전원을 바로 끌 수 있게 준비하세요.
-- 정지해도 힘은 유지됩니다. 프로그램을 끝내거나 전원을 끄면 팔이 떨어질 수 있으니 받쳐 주세요.
-
-## OMX-L로 화면 속 OMX-F 조종
-
-OMX-F 패널에서 `OMX-L로 조종`을 켜면 화면 속 OMX-F가 OMX-L을 따라 움직입니다.
-실물 OMX-L이 없으면 OMX-L 슬라이더로도 조종할 수 있습니다. 실물 OMX-F에는 명령을 보내지 않습니다.
-
-## 선물상자 집기
-
-화면 속 OMX-F의 그리퍼로 선물상자를 집어 옮기고 쌓을 수 있습니다. 슬라이더, `OMX-L로 조종`, `실물 따라가기` 모두에서 됩니다.
-
-1. 그리퍼를 벌리고 상자가 두 손가락 사이에 오도록 내립니다. 집을 수 있으면 상자 테두리가 밝아집니다.
-2. 그리퍼를 닫으면 집고, 벌리면 놓습니다. `선물 제자리로`를 누르면 처음 위치로 돌아갑니다.
-
-연습용 자세(빨간 상자): 1번 0°, 2번 20°, 3번 4°, 4번 66°, 5번 0°, 그리퍼 50°에서 0°로 닫기
-
-간단한 계산이라 상자를 밀거나 넘어뜨릴 수는 없고, 집는 힘도 계산하지 않습니다. 상자는 화면에만 있습니다.
-
-상자 세 개를 모두 쌓으면 불꽃놀이가 터집니다.
-
-## 휴머노이드
-
-오른쪽 위의 `휴머노이드`를 누르거나 http://localhost:8000/humanoid.html 을 열면
-OMX-L로 로보티즈 AI Worker의 팔을 움직이는 화면이 나옵니다. 실물 OMX-L이 없으면 슬라이더로 움직입니다.
-디자인은 홀로그램과 일반 두 가지이고, 오른팔·왼팔·양팔(거울) 중에서 움직일 팔을 고릅니다.
-
-| OMX-L | AI Worker |
-|---|---|
-| 1번 받침 회전 | 팔을 바깥쪽·안쪽으로 |
-| 2번 어깨, 3번 팔꿈치 | 어깨 들기와 팔꿈치 굽히기 |
-| 4번 손목 | 손목 굽히기 |
-| 5번 손목 회전 | 손목 돌리기 |
-| 6번 손잡이 | 다섯 손가락 쥐기와 펴기 |
-
-OMX-L은 관절이 5개, AI Worker 팔은 7개라서 관절을 하나씩 잇지 않고 팔 모양이 닮도록 바꿉니다.
-계산은 `web/humanoid-map.js`에 있습니다. AI Worker의 7번 관절은 쓰지 않습니다.
-
-물건 집기 연습: 자세 버튼 `집기`를 누르고 `6 손 쥐기`를 0°로 올리면 집고, `3 팔꿈치`를 내리면 들어 올립니다.
-간단한 계산이라 물건을 밀 수는 없고, 팔이 쟁반이나 몸을 통과할 수 있습니다.
-
-## 크리스마스 모드
-
-- 감상 모드: 패널을 숨기고 카메라가 천천히 움직입니다. Esc로 끝냅니다. 모든 디자인에서 쓸 수 있습니다.
-- 고급 효과: 얼음 바닥의 반사와 많은 눈. 컴퓨터가 느리면 자동으로 꺼집니다.
-- 음악: 오르골 징글벨 (저작권이 만료된 곡을 브라우저가 직접 연주합니다)
-
-`실제 OMX-F 조종` 중에는 정지 버튼이 가려지지 않도록 감상 모드를 쓸 수 없습니다.
-
-## 조작
-
-- 마우스 왼쪽 드래그: 회전, 오른쪽 드래그: 이동, 휠: 확대·축소
-- 슬라이더나 숫자 칸으로 관절 각도 조절
-- 디자인: 홀로그램 / 밝은 반투명 / 크리스마스 (선택을 기억합니다).
-- 빛 번짐: 화면이 느리면 끄세요
-- 영점: 모든 관절 0°, 홈: 공식 설정의 접힌 자세
-- 끝점: OMX-F 베이스 기준 그리퍼 끝의 위치
-
-## 알아둘 점
-
-- 관절 범위는 `web/config.js`에 있습니다. OMX-F의 2~5번은 공식 모터 설정에서 가져왔고,
-  1번과 OMX-L의 범위는 공식 값이 없어 임시로 정했습니다.
-- 충돌 검사가 없어 가상 팔은 바닥이나 자기 몸을 통과할 수 있습니다.
-  여기서 가능한 자세가 실물에서도 안전하다는 뜻은 아닙니다.
-
-## 구성
-
-- `server.py` 화면 제공과 실물 읽기, `dxl.py` DYNAMIXEL 통신(읽기 전용), `ros_link.py` ROS 2 연결, `teleop.py` 안전 규칙
-- `web/app.js` 화면과 조작 패널, `web/robot.js` URDF 읽기, `web/looks.js`·`web/holo.js` 디자인 모드, `web/xmas/` 크리스마스 배경·의상·효과, `web/gifts.js` 선물상자, `web/config.js` 관절 범위와 자세
-- `web/models/` ROBOTIS 공식 모델 (Apache 2.0,
-  https://github.com/ROBOTIS-GIT/open_manipulator 커밋 9d66eee, 메시 경로만 수정)
-- `web/humanoid.*` 휴머노이드 화면, `web/humanoid-map.js` 팔 움직임 계산, `web/humanoid-looks.js` 디자인, `web/humanoid-things.js` 물건 집기
-- `web/models/aiw/` ROBOTIS 공식 AI Worker 모델 (Apache 2.0,
-  https://github.com/ROBOTIS-GIT/ai_worker, 웹에서 가볍게 보이도록 메시를 줄이고 경로를 수정)
-- `web/vendor/` three.js (MIT)
+### 3. 선택 환경변수
+- `OMX_ROS_DOMAIN_ID`: ROS 2 도메인 ID (기본값 `38`)
+- `CYCLO_MODEL_ROOT`: LeRobot ACT 모델 체크포인트 루트 경로 (기본값 `~/cyclo_intelligence/docker/workspace/model/lerobot`)
