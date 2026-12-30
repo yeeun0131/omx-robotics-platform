@@ -1,0 +1,20 @@
+{
+  "name": "Task_PickPlace_Demo",
+  "description": "movej 접근 + movel 수직 하강/상승 + 그리퍼 + Repeat + If/Else 데모",
+  "commands": [
+    { "id": 1, "type": "SET_VAR", "indent": 0, "suppressed": false, "params": { "name": "count", "expr": "0" } },
+    { "id": 2, "type": "REPEAT", "indent": 0, "suppressed": false, "params": { "times": 2 } },
+    { "id": 3, "type": "SET_VAR", "indent": 1, "suppressed": false, "params": { "name": "count", "expr": "count + 1" } },
+    { "id": 4, "type": "MOVE_J", "indent": 1, "suppressed": false, "params": { "target_mode": "pose", "target": "P4_Inspect_Ready", "vel": 60, "acc": 120, "r": 0, "mod": "ABS" } },
+    { "id": 5, "type": "MOVE_L", "indent": 1, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, 0, -25, 0, 0], "vel": 50, "acc": 100, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 6, "type": "GRIPPER", "indent": 1, "suppressed": false, "params": { "action": "grasp", "pos_deg": 8 } },
+    { "id": 7, "type": "WAIT", "indent": 1, "suppressed": false, "params": { "sec": 0.4 } },
+    { "id": 8, "type": "MOVE_L", "indent": 1, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, 0, 25, 0, 0], "vel": 50, "acc": 100, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 9, "type": "IF", "indent": 1, "suppressed": false, "params": { "cond": "count == 1" } },
+    { "id": 10, "type": "MOVE_L", "indent": 2, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, 50, 0, 0, 0], "vel": 60, "acc": 100, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 11, "type": "ELSE", "indent": 1, "suppressed": false, "params": {} },
+    { "id": 12, "type": "MOVE_L", "indent": 2, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, -50, 0, 0, 0], "vel": 60, "acc": 100, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 13, "type": "GRIPPER", "indent": 1, "suppressed": false, "params": { "action": "release", "pos_deg": 45 } },
+    { "id": 14, "type": "MOVE_J", "indent": 0, "suppressed": false, "params": { "target_mode": "pose", "target": "P1_Home", "vel": 60, "acc": 120, "r": 0, "mod": "ABS" } }
+  ]
+}

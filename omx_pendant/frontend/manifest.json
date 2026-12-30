@@ -1,0 +1,10 @@
+{
+  "name": "OMX Dr.Dart-Platform Teach Pendant",
+  "short_name": "OMX Pendant",
+  "description": "Doosan Dr.Dart-Platform V3.8.0 benchmarked Teach Pendant for ROBOTIS OMX-F",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#e8eef6",
+  "theme_color": "#1570ef"
+}

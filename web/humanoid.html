@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMX 휴머노이드</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<main id="view"><p id="status" role="status">휴머노이드를 불러오는 중…</p><div id="tools" class="humanoid-tools"><p id="gift-note" role="status"></p><button id="reset">시점 초기화</button><button id="things-reset">물건 제자리로</button><fieldset id="looks"><legend>디자인</legend><label><input type="radio" name="look" value="dark" checked>홀로그램</label><label><input type="radio" name="look" value="light">일반</label></fieldset><label id="glow-label"><input type="checkbox" id="glow" checked> 빛 번짐</label></div></main>
+<aside id="panel" class="humanoid"><h1>OMX 휴머노이드</h1><nav class="studio-nav-3"><a href="./">팔 두 개</a><a href="humanoid.html" aria-current="page">휴머노이드</a><a href="drawing.html">펜 드로잉</a></nav><p id="note" role="status"></p>
+<section><fieldset id="arms"><legend>OMX-L로 움직일 팔</legend><label><input type="radio" name="arm" value="r" checked>오른팔</label><label><input type="radio" name="arm" value="l">왼팔</label><label><input type="radio" name="arm" value="both">양팔(거울)</label></fieldset></section>
+</aside>
+<script type="module" src="humanoid.js"></script>
+</body>
+</html>

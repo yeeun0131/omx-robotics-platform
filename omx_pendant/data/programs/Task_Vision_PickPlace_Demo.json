@@ -1,0 +1,209 @@
+{
+  "name": "Task_Vision_PickPlace_Demo",
+  "description": "비전 Pass/Fail 분기 + 픽셀→Task좌표 movel 픽업 (job_red→PASS 픽업, job_blue→FAIL 램프)",
+  "commands": [
+    {
+      "id": 1,
+      "type": "SET_DO",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 2,
+        "val": 0
+      }
+    },
+    {
+      "id": 2,
+      "type": "SET_DO",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 3,
+        "val": 0
+      }
+    },
+    {
+      "id": 3,
+      "type": "MOVE_J",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "target_mode": "pose",
+        "target": "P4_Inspect_Ready",
+        "vel": 60,
+        "acc": 120,
+        "r": 0,
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 4,
+      "type": "VISION",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "job": "job_red",
+        "var": "vision"
+      }
+    },
+    {
+      "id": 5,
+      "type": "IF",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "cond": "vision[\"count\"] > 0"
+      }
+    },
+    {
+      "id": 6,
+      "type": "IF",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "cond": "vision[\"passed\"]"
+      }
+    },
+    {
+      "id": 7,
+      "type": "SET_DO",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "ch": 2,
+        "val": 1
+      }
+    },
+    {
+      "id": 8,
+      "type": "GRIPPER",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "action": "release",
+        "pos_deg": 45
+      }
+    },
+    {
+      "id": 9,
+      "type": "MOVE_L",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "target_mode": "expr",
+        "expr": "vision[\"posx_above\"]",
+        "vel": 60,
+        "acc": 100,
+        "r": 0,
+        "ref": "Base",
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 10,
+      "type": "MOVE_L",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "target_mode": "expr",
+        "expr": "vision[\"posx\"]",
+        "vel": 60,
+        "acc": 100,
+        "r": 0,
+        "ref": "Base",
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 11,
+      "type": "GRIPPER",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "action": "grasp",
+        "pos_deg": 8
+      }
+    },
+    {
+      "id": 12,
+      "type": "MOVE_L",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "target_mode": "expr",
+        "expr": "vision[\"posx_above\"]",
+        "vel": 60,
+        "acc": 100,
+        "r": 0,
+        "ref": "Base",
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 13,
+      "type": "MOVE_J",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "target_mode": "pose",
+        "target": "P1_Home",
+        "vel": 60,
+        "acc": 120,
+        "r": 0,
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 14,
+      "type": "GRIPPER",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "action": "release",
+        "pos_deg": 45
+      }
+    },
+    {
+      "id": 15,
+      "type": "ELSE",
+      "indent": 1,
+      "suppressed": false,
+      "params": {}
+    },
+    {
+      "id": 16,
+      "type": "SET_DO",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "ch": 3,
+        "val": 1
+      }
+    },
+    {
+      "id": 17,
+      "type": "LOG",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "msg": "FAIL 판정 - 불량 부품은 집지 않음"
+      }
+    },
+    {
+      "id": 18,
+      "type": "ELSE",
+      "indent": 0,
+      "suppressed": false,
+      "params": {}
+    },
+    {
+      "id": 19,
+      "type": "LOG",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "msg": "검출된 부품 없음"
+      }
+    }
+  ]
+}

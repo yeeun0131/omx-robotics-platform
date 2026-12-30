@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMX 펜 드로잉</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<main id="view">
+  <p id="status" role="status">펜 드로잉 모델을 불러오는 중…</p>
+  <div id="hud-pill">
+    <span id="hud-dot" class="dot"></span>
+    <span id="hud-text">OMX-F 펜 드로잉 전용 화면 · PEN TCP 준비 중…</span>
+  </div>
+  <div id="tools">
+    <button type="button" id="reset">기본 시점</button>
+    <button type="button" id="top-view">위에서 보기 (Top)</button>
+    <button type="button" id="clear-trail-bar">3D 궤적 지우기</button>
+    <fieldset id="looks"><legend>디자인</legend><label><input type="radio" name="look" value="dark" checked>홀로그램</label><label><input type="radio" name="look" value="light">밝은 반투명</label><label><input type="radio" name="look" value="xmas">크리스마스</label></fieldset>
+    <label><input type="checkbox" id="axes-chk" checked> 좌표축</label>
+    <label id="glow-label"><input type="checkbox" id="glow" checked> 빛 번짐</label>
+    <label><input type="checkbox" id="safety-box-chk" checked> 안전 박스</label>
+    <label class="xmas-only"><input type="checkbox" id="fx" checked> 고급 효과 <span id="fx-note"></span></label>
+    <label class="xmas-only"><input type="checkbox" id="music"> 음악</label>
+  </div>
+</main>
+
+<aside id="panel">
+  <h1>OMX 펜 드로잉 <span class="panel-head-tag">전용 분리 화면</span></h1>
+  <nav class="studio-nav-3">
+    <a href="./">팔 두 개</a>
+    <a href="humanoid.html">휴머노이드</a>
+    <a href="drawing.html" aria-current="page">펜 드로잉</a>
+  </nav>
+  <div class="sub-tabs" role="tablist">
+    <button type="button" data-subtab="drawing" class="active">드로잉 조작</button>
+    <button type="button" data-subtab="terminal">터미널 · 실기 런처</button>
+  </div>
+  <p id="studio-toast" role="status"></p>
+
+  <div class="panel-scroll">
+    <div id="drawing-pane">
+      <section class="studio-sec" style="border-top:0;padding-top:4px;">
+        <header><h2 class="h-amber">OMX-L 리더 3D 드로잉</h2><small>집게 닫기=그리기</small></header>
+        <div class="chk-row" style="margin-bottom:4px;">
+          <label><input type="checkbox" id="d-leader-mode"> OMX-L 리더로 화면 팔로워 조종·그리기</label>
+        </div>
+        <p id="d-leader-state" class="safe-badge" style="margin-bottom:6px;color:var(--muted);">꺼짐 (켜면 OMX-L 움직임이 3D 화면에 바로 그려집니다)</p>
+        <div class="srow"><label for="d-grip-thresh">닫힘 기준</label><input id="d-grip-thresh" type="range" min="5" max="45" step="1" value="20"><output id="out-grip-thresh">20°</output></div>
+        <div class="chk-row" style="margin-bottom:0;">
+          <label><input type="checkbox" id="d-grip-invert"> 집게 열림/닫힘 방향 반전</label>
+        </div>
+      </section>
+
+      <section class="studio-sec">
+        <header><h2>2D 미리보기 · 자유 캔버스</h2><small>X 0.10–0.26m</small></header>
+        <canvas id="draw-preview" width="280" height="145"></canvas>
+        <p id="draw-safe-badge" class="safe-badge">안전 영역 확인 중…</p>
+        <div class="btn-grid-2">
+          <button type="button" id="d-undo">자유선 되돌리기</button>
+          <button type="button" id="d-clear-freehand">자유선 지우기</button>
+        </div>
+      </section>
+
+      <section class="studio-sec">
+        <header><h2>도형 선택</h2><small>클릭 또는 자유 그리기</small></header>
+        <div class="btn-grid-2">
+          <button type="button" data-shape="circle" class="active">○ 동그라미</button>
+          <button type="button" data-shape="triangle">△ 세모</button>
+          <button type="button" data-shape="square">□ 네모</button>
+          <button type="button" data-shape="polygon">⬠ 정다각형</button>
+          <button type="button" data-shape="star">☆ 별</button>
+          <button type="button" data-shape="heart">♡ 하트</button>
+          <button type="button" data-shape="freehand">✎ 자유 캔버스</button>
+          <button type="button" data-shape="custom_json">{ } JSON 파일</button>
+          <button type="button" data-shape="house">🏠 3D 집</button>
+          <button type="button" data-shape="building">🏢 3D 건물</button>
+          <button type="button" data-shape="bicycle">🚲 3D 자전거</button>
+          <button type="button" data-shape="helix">🌀 3D 스프링</button>
+          <button type="button" data-shape="cone">🔺 3D 원뿔 나선</button>
+          <button type="button" data-shape="sphere">🔮 3D 구</button>
+          <button type="button" data-shape="cube">🧊 3D 큐브</button>
+          <button type="button" data-shape="wave">🌊 3D 파도</button>
+        </div>
+        <input type="file" id="d-json-file" accept=".json" hidden>
+      </section>
+
+      <section class="studio-sec">
+        <header><h2>펜 위치 · 크기 · 높이</h2><small>단위: m / °</small></header>
+        <div class="srow"><label for="d-cx">중심 X</label><input id="d-cx" type="range" min="100" max="260" step="2" value="180"><output id="out-cx">0.180</output></div>
+        <div class="srow"><label for="d-cy">중심 Y</label><input id="d-cy" type="range" min="-130" max="130" step="2" value="0"><output id="out-cy">0.000</output></div>
+        <div class="srow"><label for="d-radius">크기(반지름)</label><input id="d-radius" type="range" min="10" max="110" step="2" value="40"><output id="out-radius">0.040</output></div>
+        <div class="srow"><label for="d-z">펜 높이 Z</label><input id="d-z" type="range" min="10" max="150" step="1" value="25"><output id="out-z">0.025</output></div>
+        <div class="srow"><label for="d-h">3D 높이 H</label><input id="d-h" type="range" min="10" max="120" step="2" value="50"><output id="out-h">0.050</output></div>
+        <div class="srow"><label for="d-rot">회전 각도</label><input id="d-rot" type="range" min="-180" max="180" step="5" value="0"><output id="out-rot">0°</output></div>
+        <div class="srow"><label for="d-pts">점 개수</label><input id="d-pts" type="range" min="30" max="300" step="10" value="100"><output id="out-pts">100</output></div>
+        <div class="srow"><label for="d-sides">다각형 변</label><input id="d-sides" type="range" min="3" max="12" step="1" value="5"><output id="out-sides">5</output></div>
+        <div class="srow"><label for="d-speed">펜 속도</label><input id="d-speed" type="range" min="15" max="120" step="5" value="45"><output id="out-speed">45mm/s</output></div>
+        <button type="button" id="d-send-shape" class="btn-accent full" style="margin-top:8px;">▶ 선택 도형 그리기 (안전 검증 → ROS 전송)</button>
+        <div class="btn-grid-2" style="margin-top:6px;">
+          <button type="button" id="d-go-origin">⌖ 원점 이동 (0°)</button>
+          <button type="button" id="d-go-home">⌂ 드로잉 홈</button>
+        </div>
+      </section>
+
+      <section class="studio-sec">
+        <header><h2 class="h-danger">제외 구역 설정</h2><small>구역 내 펜 들림 · 이탈 후 이어그리기</small></header>
+        <div class="chk-row">
+          <label><input type="checkbox" id="ex-enable"> 직사각형 제외 구역 사용</label>
+        </div>
+        <div class="srow"><label for="ex-cx">구역 중심 X</label><input id="ex-cx" type="range" min="100" max="260" step="2" value="180"><output id="out-ex-cx">0.180</output></div>
+        <div class="srow"><label for="ex-cy">구역 중심 Y</label><input id="ex-cy" type="range" min="-130" max="130" step="2" value="0"><output id="out-ex-cy">0.000</output></div>
+        <div class="srow"><label for="ex-wx">세로 폭(X)</label><input id="ex-wx" type="range" min="10" max="150" step="2" value="36"><output id="out-ex-wx">0.036</output></div>
+        <div class="srow"><label for="ex-wy">가로 폭(Y)</label><input id="ex-wy" type="range" min="10" max="240" step="2" value="100"><output id="out-ex-wy">0.100</output></div>
+        <div class="btn-grid-2" style="margin-top:6px;">
+          <button type="button" id="ex-drag-mode">▭ 드래그로 구역 추가</button>
+          <button type="button" id="ex-clear-extra">추가 구역 지우기</button>
+        </div>
+      </section>
+
+      <section class="studio-sec">
+        <header><h2 class="h-safe">펜 색상 · 두께</h2><small>Three.js + RViz</small></header>
+        <div class="swatch-row">
+          <button type="button" class="swatch active" data-color="cyan" style="background:#35e0ff" title="Cyan"></button>
+          <button type="button" class="swatch" data-color="red" style="background:#ff4f4f" title="Red"></button>
+          <button type="button" class="swatch" data-color="green" style="background:#33d977" title="Green"></button>
+          <button type="button" class="swatch" data-color="yellow" style="background:#ffe126" title="Yellow"></button>
+          <button type="button" class="swatch" data-color="magenta" style="background:#ff4fa3" title="Magenta"></button>
+          <button type="button" data-color="orange" class="swatch" style="background:#ff942e" title="Orange"></button>
+        </div>
+        <div class="srow" style="margin-bottom:6px;">
+          <label for="d-width">펜 두께</label>
+          <input id="d-width" type="range" min="1.0" max="8.0" step="0.5" value="2.5">
+          <output id="out-width">2.5mm</output>
+        </div>
+        <div class="chk-row">
+          <label><input type="checkbox" id="d-always-draw"> 공중에서도 궤적 남기기</label>
+        </div>
+        <button type="button" id="d-clear-3d" class="full">3D 궤적 전체 지우기</button>
+      </section>
+
+      <div id="manual-arm-mount"></div>
+      <p id="note" role="status"></p>
+    </div>
+
+    <div id="terminal-pane" hidden></div>
+  </div>
+
+  <div class="estop-footer">
+    <button type="button" id="studio-estop" class="estop-btn">■ 긴급 정지 (E-Stop)</button>
+    <button type="button" id="studio-resume" class="resume-btn" title="E-Stop 후 드로잉 컨트롤러(T3) 재가동">↻ 정지 해제</button>
+  </div>
+</aside>
+<script type="module" src="drawing-page.js"></script>
+</body>
+</html>

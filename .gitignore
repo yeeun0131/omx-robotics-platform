@@ -1,0 +1,25 @@
+# Python / Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Rust build artifacts
+rt_controller/target/
+omx_rt_ctrl/target/
+
+# Backups, temp files & logs
+*.orig
+*.tmp
+*.log
+*.swp
+.DS_Store
+
+# Large vision datasets & binary model weights
+pendant/data/dataset/images/*.jpg
+pendant/data/dataset/images/*.png
+pendant/models/*.onnx
+pendant/models/*.pt
+omx_pendant/data/dataset/images/*.jpg
+omx_pendant/models/*.onnx

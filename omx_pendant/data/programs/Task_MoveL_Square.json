@@ -1,0 +1,15 @@
+{
+  "name": "Task_MoveL_Square",
+  "description": "60mm x 60mm 직교 공간(DR_BASE) 사각형 직선 이동(movel) + movej 복귀 데모",
+  "commands": [
+    { "id": 1, "type": "LOG", "indent": 0, "suppressed": false, "params": { "msg": "MoveL 사각형 테스트 시작" } },
+    { "id": 2, "type": "MOVE_J", "indent": 0, "suppressed": false, "params": { "target_mode": "pose", "target": "P4_Inspect_Ready", "vel": 60, "acc": 120, "r": 0, "mod": "ABS" } },
+    { "id": 3, "type": "MOVE_L", "indent": 0, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, 40, 0, 0, 0], "vel": 60, "acc": 120, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 4, "type": "MOVE_L", "indent": 0, "suppressed": false, "params": { "target_mode": "direct", "posx": [40, 0, 0, 0, 0], "vel": 60, "acc": 120, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 5, "type": "MOVE_L", "indent": 0, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, -80, 0, 0, 0], "vel": 60, "acc": 120, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 6, "type": "MOVE_L", "indent": 0, "suppressed": false, "params": { "target_mode": "direct", "posx": [-40, 0, 0, 0, 0], "vel": 60, "acc": 120, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 7, "type": "MOVE_L", "indent": 0, "suppressed": false, "params": { "target_mode": "direct", "posx": [0, 40, 0, 0, 0], "vel": 60, "acc": 120, "r": 0, "ref": "Base", "mod": "REL" } },
+    { "id": 8, "type": "MOVE_J", "indent": 0, "suppressed": false, "params": { "target_mode": "pose", "target": "P1_Home", "vel": 60, "acc": 120, "r": 0, "mod": "ABS" } },
+    { "id": 9, "type": "LOG", "indent": 0, "suppressed": false, "params": { "msg": "사각형 완료" } }
+  ]
+}

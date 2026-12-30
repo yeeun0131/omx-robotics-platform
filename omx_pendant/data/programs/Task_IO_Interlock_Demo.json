@@ -1,0 +1,228 @@
+{
+  "name": "Task_IO_Interlock_Demo",
+  "description": "DI2 시작 대기(타임아웃 분기) + 작업 + DI1 부품감지에 따른 DO2/DO3 램프",
+  "commands": [
+    {
+      "id": 1,
+      "type": "SET_DO",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 1,
+        "val": 1
+      }
+    },
+    {
+      "id": 2,
+      "type": "SET_DO",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 2,
+        "val": 0
+      }
+    },
+    {
+      "id": 3,
+      "type": "SET_DO",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 3,
+        "val": 0
+      }
+    },
+    {
+      "id": 4,
+      "type": "LOG",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "msg": "DI 2(시작버튼) ON 대기 - 최대 30초"
+      }
+    },
+    {
+      "id": 5,
+      "type": "WAIT_DI",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 2,
+        "val": 1,
+        "timeout": 30,
+        "continue_on_timeout": true
+      }
+    },
+    {
+      "id": 6,
+      "type": "IF",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "cond": "io_timeout == 1"
+      }
+    },
+    {
+      "id": 7,
+      "type": "LOG",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "msg": "시작 신호 없음 - 사이클 취소"
+      }
+    },
+    {
+      "id": 8,
+      "type": "SET_DO",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "ch": 3,
+        "val": 1
+      }
+    },
+    {
+      "id": 9,
+      "type": "ELSE",
+      "indent": 0,
+      "suppressed": false,
+      "params": {}
+    },
+    {
+      "id": 10,
+      "type": "MOVE_J",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "target_mode": "pose",
+        "target": "P4_Inspect_Ready",
+        "vel": 60,
+        "acc": 120,
+        "r": 0,
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 11,
+      "type": "MOVE_L",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "target_mode": "direct",
+        "posx": [
+          0,
+          0,
+          -25,
+          0,
+          0
+        ],
+        "vel": 50,
+        "acc": 100,
+        "r": 0,
+        "ref": "Base",
+        "mod": "REL"
+      }
+    },
+    {
+      "id": 12,
+      "type": "GRIPPER",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "action": "grasp",
+        "pos_deg": 8
+      }
+    },
+    {
+      "id": 13,
+      "type": "MOVE_L",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "target_mode": "direct",
+        "posx": [
+          0,
+          0,
+          25,
+          0,
+          0
+        ],
+        "vel": 50,
+        "acc": 100,
+        "r": 0,
+        "ref": "Base",
+        "mod": "REL"
+      }
+    },
+    {
+      "id": 14,
+      "type": "IF",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "cond": "get_digital_input(1) == ON"
+      }
+    },
+    {
+      "id": 15,
+      "type": "SET_DO",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "ch": 2,
+        "val": 1
+      }
+    },
+    {
+      "id": 16,
+      "type": "ELSE",
+      "indent": 1,
+      "suppressed": false,
+      "params": {}
+    },
+    {
+      "id": 17,
+      "type": "SET_DO",
+      "indent": 2,
+      "suppressed": false,
+      "params": {
+        "ch": 3,
+        "val": 1
+      }
+    },
+    {
+      "id": 18,
+      "type": "GRIPPER",
+      "indent": 1,
+      "suppressed": false,
+      "params": {
+        "action": "release",
+        "pos_deg": 45
+      }
+    },
+    {
+      "id": 19,
+      "type": "MOVE_J",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "target_mode": "pose",
+        "target": "P1_Home",
+        "vel": 60,
+        "acc": 120,
+        "r": 0,
+        "mod": "ABS"
+      }
+    },
+    {
+      "id": 20,
+      "type": "SET_DO",
+      "indent": 0,
+      "suppressed": false,
+      "params": {
+        "ch": 1,
+        "val": 0
+      }
+    }
+  ]
+}

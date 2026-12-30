@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ko" data-vendor="doosan" data-layout="field-tablet">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>OMX Field Pendant — Industrial Tablet HMI</title>
+  <link rel="icon" href="data:," />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/styles/dart.css?v=10" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.min.js",
+        "three/addons/": "/vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="deviceStage" class="mode-fullscreen">
+    <div id="pendantHousing" class="mode-fullscreen">
+
+      <!-- Optional Physical Left Grip (Smart Pendant Bezel Mode) -->
+      <aside id="leftHardwareGrip" class="hw-grip">
+        <div class="hw-grip-brand">OMX<br/><span>10.1"</span></div>
+        <div class="hw-tpe-wrap">
+          <div id="hwTpeLed" class="hw-led"></div>
+          <button id="hw3peHoldBtn" type="button" class="hw-3pe-btn touch-hold">
+            <span class="hw-3pe-icon">🤚</span>
+            <span>3PE<br/>HOLD</span>
+          </button>
+          <label class="hw-latch"><input id="hwTpeLatch" type="checkbox" /> 고정</label>
+        </div>
+        <div class="hw-grip-foot">Safe<br/>Grip</div>
+      </aside>
+
+      <!-- Main Teach Pendant Screen -->
+      <div id="pendantScreen">
+
+        <!-- 1. TOP HEADER BAR (Slate Cobalt Field Tablet HMI) -->
+        <header id="dartHeader" class="dart-chrome field-header">
+          <div class="header-left">
+            <div class="field-brand" data-goto="home" title="홈으로 이동">
+              <span class="brand-ox">OX</span>
+              <div class="brand-txt">
+                <strong class="brand-title" data-vbrand>OMX Field Pendant</strong>
+                <div class="brand-sub">
+                  <span id="fsmBadge" class="fsm-pill standby">STANDBY</span>
+                  <span id="headerStatusText" class="status-text">대기 중</span>
+                </div>
+              </div>
+            </div>
+            <select id="appModeSelect" class="app-mode-sel" aria-label="화면 전환 (펜던트 / 디지털 트윈 / 펜 드로잉)" title="화면 전환">
+              <option value="pendant" selected>⚙ 티칭 펜던트</option>
+              <option value="twin">✦ 디지털 트윈</option>
+              <option value="drawing">✎ 펜 드로잉</option>
+            </select>
+            <div class="op-switch" role="group" aria-label="Operation Mode">
+              <button id="opManualBtn" type="button" class="active">✋ Manual</button>
+              <button id="opAutoBtn" type="button">↻ Auto</button>
+            </div>
+            <span id="header3pePill" class="tpe-pill hidden">3PE: 대기</span>
+          </div>
+
+          <div class="header-right">
+            <button id="headerBringupBtn" type="button" class="chrome-pill bringup-btn" title="Docker · Zenoh · LeRobot · Domain 38 · OMX 드라이버 원클릭 준비">🚀 시스템 준비</button>
+            <button id="headerWifiBtn" type="button" class="chrome-pill" title="태블릿 Wi-Fi 접속 & 전체화면">📡 태블릿</button>
+            <div class="chrome-pill param-pill">
+              <select id="headerVendorSelect" class="header-vendor-sel" aria-label="Script Dialect & Profile">
+                <option value="doosan">DRL (Doosan)</option>
+                <option value="hanwha">Rodi (Hanwha)</option>
+                <option value="ur">URScript (UR)</option>
+                <option value="hyundai">HRScript (Hyundai)</option>
+                <option value="neuromeka">Indy (Neuromeka)</option>
+                <option value="rainbow">RB (Rainbow)</option>
+              </select>
+              <span class="conn-dot"></span>
+              <span id="headerConnTag">VIRTUAL</span>
+            </div>
+            <button id="headerToolBtn" type="button" class="chrome-pill" title="TCP / 워크셀 설정">
+              🔧 <span id="headerTcpLabel">Gripper_TCP</span>
+            </button>
+            <span id="headerClock" class="clock">--:--</span>
+          </div>
+        </header>
+
+        <!-- Dedicated 2-Row Top-Right E-STOP Bay (108×102px) -->
+        <div class="estop-corner-bay">
+          <button id="estopBtn" type="button" class="estop-btn industrial-estop" title="비상정지 (Emergency Stop)">
+            <span class="estop-ico">⦻</span>
+            <span class="estop-lbl">E-STOP</span>
+          </button>
+        </div>
+
+        <!-- External App View (Digital Twin / Pen Drawing served from same :8100 server) -->
+        <div id="externalAppPane" class="external-app-pane hidden">
+          <iframe id="externalAppFrame" class="external-app-frame" title="OMX Digital Twin / Pen Drawing"></iframe>
+        </div>
+
+        <!-- 2. WORKSPACE ROW (column in field-tablet/top-tabs, row in left-rail!) -->
+        <div id="workspaceRow" class="workspace-row">
+
+          <!-- MODULE NAVIGATION PILL BAR -->
+          <nav id="moduleTabs" class="module-tabs" aria-label="Modules">
+            <div class="rail-brand" data-vbrand>OMX <strong>Field Pendant</strong></div>
+            <div class="pill-nav-track">
+              <button data-tab="home" type="button" class="mod-tab"><span class="tab-ico">⌂</span><span data-tab-label="home">Home</span></button>
+              <button data-tab="jog" type="button" class="mod-tab active"><span class="tab-ico">⌖</span><span data-tab-label="jog">Jog &amp; Teach</span></button>
+              <button data-tab="task" type="button" class="mod-tab"><span class="tab-ico">▤</span><span data-tab-label="task">Program</span></button>
+              <button data-tab="vision" type="button" class="mod-tab"><span class="tab-ico">◎</span><span data-tab-label="vision">Vision</span></button>
+              <button data-tab="status" type="button" class="mod-tab"><span class="tab-ico">∿</span><span data-tab-label="status">I/O &amp; Motor</span></button>
+              <button data-tab="params" type="button" class="mod-tab"><span class="tab-ico">⚙</span><span data-tab-label="params">Parameters</span></button>
+              <button data-tab="logs" type="button" class="mod-tab"><span class="tab-ico">≡</span><span data-tab-label="logs">Logs</span></button>
+            </div>
+          </nav>
+
+          <!-- SHARED 3D VIEWER STAGE (reparented dynamically into active tab slot) -->
+          <div id="sharedViewerNode" class="viewer-shell hidden">
+            <div id="viewerCanvasMount" class="viewer-canvas-mount"></div>
+            <div id="viewerLabels" class="viewer-labels">
+              <span id="lblBase" class="axis-tag">BASE</span>
+              <span id="lblUser" class="axis-tag user hidden">USER</span>
+              <span id="lblTcp" class="axis-tag tcp">TCP</span>
+            </div>
+            <div class="viewer-tools-right">
+              <button id="vZoomIn" type="button" title="확대">+</button>
+              <button id="vZoomOut" type="button" title="축소">−</button>
+              <button id="vFinishBtn" type="button" title="로봇 도장 전환 (화이트/다크)">◐</button>
+            </div>
+            <div id="viewerCamBar" class="viewer-cam-bar">
+              <button data-cam="front" type="button">Front</button>
+              <button data-cam="right" type="button">Right</button>
+              <button data-cam="left" type="button">Left</button>
+              <button data-cam="rear" type="button">Rear</button>
+              <button data-cam="top" type="button">Top</button>
+              <button data-cam="iso" type="button" class="active">ISO</button>
+            </div>
+            <div id="viewerMsg" class="viewer-msg">URDF 3D 모델 불러오는 중...</div>
+          </div>
+
+          <!-- MAIN BODY WORKSPACE -->
+          <main class="body-area">
+            <!-- Emergency / Safe Stop Banners -->
+            <div id="estopBanner" class="alert-banner err hidden">
+              <span>⚠ EMERGENCY_STOP 활성 — 모든 모션 출력이 차단되고 현재 자세로 홀드되었습니다.</span>
+              <button id="estopResetBtn" type="button" class="banner-btn">E-STOP 해제</button>
+            </div>
+            <div id="safeStopBanner" class="alert-banner warn hidden">
+              <span id="safeStopText">⚠ SAFE_STOP — 안전 한계에 도달했습니다.</span>
+              <button id="clearSafeStopBtn" type="button" class="banner-btn">SAFE_STOP 해제</button>
+            </div>
+
+            <!-- MODULE: HOME -->
+            <section id="tabHome" class="module-view home-bg hidden">
+              <div class="home-toolbar">
+                <div class="pill-switch">
+                  <button id="homeRobotSubBtn" type="button" class="active">Connected Robot</button>
+                  <button id="homeAppsSubBtn" type="button">Module Launcher</button>
+                </div>
+                <span class="muted small">Phase 2 · movej/movel + Multi-Vendor IR</span>
+              </div>
+
+              <div id="homeRobotPane" class="home-robot-grid">
+                <div class="home-info">
+                  <div class="brand-logo" data-vbrand><span class="accent">Dr.</span><strong>Dart</strong><span>-Platform</span></div>
+                  <h1 id="homeHeadline">Operating with the Virtual Robot.</h1>
+                  <div class="spec-table">
+                    <div class="spec-head">Connected Robot</div>
+                    <div class="spec-row"><span>Model</span><strong>OMX-F (Follower)</strong></div>
+                    <div class="spec-row"><span>DOF / Gripper</span><strong>5-Axis + Gripper</strong></div>
+                    <div class="spec-row"><span>Reach</span><strong>~350 mm</strong></div>
+                    <div class="spec-row"><span>Active TCP</span><strong id="homeTcpVal">Gripper_TCP</strong></div>
+                    <div class="spec-row"><span>Controller</span><strong id="homePortVal" class="accent">Virtual Simulator</strong></div>
+                    <div class="spec-row"><span>Script Dialect</span><strong id="homeDialectVal" data-vlabel="scriptName">DRL Code</strong></div>
+                  </div>
+                  <p class="muted small">상단 제조사 선택 메뉴에서 <strong>Doosan ↔ Hanwha HCR ↔ UR</strong> 등을 바꾸면 테마, 레이아웃, 스크립트 문법이 함께 전환됩니다.</p>
+                </div>
+                <div class="home-3d-slot" id="slotHome3D"></div>
+                <div class="home-cards">
+                  <button data-goto="jog" type="button" class="home-card"><span class="sq lg icon-jog">⌖</span><div><strong data-tab-label="jog">Jog Plus</strong><span>3D 시뮬레이터 + 대형 -/+ 수동 조작</span></div></button>
+                  <button data-goto="task" type="button" class="home-card"><span class="sq lg icon-task">▤</span><div><strong data-tab-label="task">Task Editor</strong><span>movej/movel 블록 · 스크립트 실행 엔진</span></div></button>
+                  <button data-goto="params" type="button" class="home-card"><span class="sq lg icon-param">⚙</span><div><strong data-tab-label="params">Robot Parameters</strong><span>TCP, DR_USER 좌표계, 안전 제한</span></div></button>
+                  <button data-goto="status" type="button" class="home-card"><span class="sq lg icon-status">∿</span><div><strong data-tab-label="status">Status</strong><span>모터 실시간 상태 및 I/O</span></div></button>
+                </div>
+              </div>
+
+              <div id="homeAppsPane" class="home-apps hidden">
+                <div class="launcher-grid">
+                  <button data-goto="params" type="button" class="launcher-item"><span class="sq xl icon-param">⚙</span><span data-tab-label="params">Robot Parameters</span></button>
+                  <button data-goto="task" type="button" class="launcher-item"><span class="sq xl icon-task">▤</span><span data-tab-label="task">Task Editor</span></button>
+                  <button data-goto="jog" type="button" class="launcher-item"><span class="sq xl icon-jog">⌖</span><span data-tab-label="jog">Jog Plus</span></button>
+                  <button data-goto="status" type="button" class="launcher-item"><span class="sq xl icon-status">∿</span><span data-tab-label="status">Status</span></button>
+                  <button data-goto="vision" type="button" class="launcher-item"><span class="sq xl icon-vision">◎</span><span data-tab-label="vision">Vision</span></button>
+                  <button data-goto="logs" type="button" class="launcher-item"><span class="sq xl icon-log">≡</span><span data-tab-label="logs">Logs</span></button>
+                </div>
+              </div>
+            </section>
+
+            <!-- MODULE: JOG PLUS -->
+            <section id="tabJog" class="module-view jog-module">
+              <div class="subtab-bar three">
+                <button data-jogsub="jog" type="button" class="jog-sub active">Jog</button>
+                <button data-jogsub="move" type="button" class="jog-sub">Move (Global Poses)</button>
+                <button data-jogsub="align" type="button" class="jog-sub">Align</button>
+              </div>
+
+              <div id="jogGrid" class="jog-grid">
+                <div id="jogLeftCol" class="jog-left">
+                  <div class="seg-bar">
+                    <button data-hand="right" type="button" class="hand-btn active">Right Hand</button>
+                    <button data-hand="left" type="button" class="hand-btn">Left Hand</button>
+                    <button data-hand="both" type="button" class="hand-btn">Both Hands</button>
+                  </div>
+
+                  <div id="slotJog3D" class="jog-3d-slot"></div>
+
+                  <!-- Bottom-Left Live Camera PiP + Increment & Telemetry Strip -->
+                  <div class="jog-bottom-strip">
+                    <div id="jogCamPipCard" class="jog-cam-pip" data-goto="vision" title="클릭하면 Vision Studio로 이동">
+                      <img id="jogPipImg" alt="Live Camera" />
+                      <span id="jogPipSrc" class="pip-badge left mono">LIVE CAM</span>
+                      <span id="jogPipVerdict" class="pip-badge right idle">IDLE</span>
+                      <span class="pip-expand">확대 ↗</span>
+                    </div>
+
+                    <div class="inc-panel compact-inc">
+                      <div class="inc-row">
+                        <strong>Use Increment</strong>
+                        <button id="useIncSwitch" type="button" class="dart-switch on" aria-label="Toggle increment mode"></button>
+                        <span id="incHint" class="muted small">ON: 탭 단위</span>
+                      </div>
+                      <div class="inc-steppers">
+                        <div class="stepper-box">
+                          <span class="lbl">Angle (°)</span>
+                          <div class="stepper">
+                            <button id="angDec" type="button">−</button>
+                            <button id="angVal" type="button" class="numpad-trigger mono">5.00 ° ⌨</button>
+                            <button id="angInc" type="button">+</button>
+                          </div>
+                        </div>
+                        <div class="stepper-box">
+                          <span class="lbl">Pos (mm)</span>
+                          <div class="stepper">
+                            <button id="posDec" type="button">−</button>
+                            <button id="posVal" type="button" class="numpad-trigger mono">10.0 mm ⌨</button>
+                            <button id="posInc" type="button">+</button>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="pip-tele mono">
+                        <span id="jogPipTcp">TCP: --</span>
+                        <span id="jogPipIo">DI/DO: --</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="jogRightCol" class="jog-right">
+                  <!-- Sub-view 1: Jog -->
+                  <div id="jogSubJog" class="jog-subview">
+                    <div class="ref-bar">
+                      <span class="lbl-strong">Reference Coord</span>
+                      <label><input type="radio" name="jogRef" value="Base" checked /> <span data-coord-label="Base">DR_BASE</span></label>
+                      <label><input type="radio" name="jogRef" value="User" /> <span data-coord-label="User">DR_USER</span></label>
+                      <label><input type="radio" name="jogRef" value="Tool" /> <span data-coord-label="Tool">DR_TOOL</span></label>
+                      <span id="lowestZBadge" class="lowz-badge mono">Z하단 --mm</span>
+                    </div>
+
+                    <div class="axis-columns">
+                      <div id="jogJointCol" class="axis-col"></div>
+                      <div id="jogTaskCol" class="axis-col"></div>
+                    </div>
+
+                    <div class="quick-pose-bar">
+                      <button id="copyJointBtn" type="button" class="btn-outline" data-vlabel="copyJoint">⎘ Copy posj</button>
+                      <button id="copyTaskBtn" type="button" class="btn-outline" data-vlabel="copyTask">⎘ Copy posx</button>
+                      <button id="saveCurrentPoseBtn" type="button" class="btn-primary">+ Save Pose</button>
+                    </div>
+
+                    <div class="grip-bar">
+                      <span class="muted small">Gripper</span>
+                      <button id="jogGripOpen" type="button" class="btn-outline">열기 Open (45°)</button>
+                      <button id="jogGripClose" type="button" class="btn-outline">닫기 Grasp (8°)</button>
+                      <button id="jogBackdriveBtn" type="button" class="btn-outline">↺ 실물 읽기</button>
+                    </div>
+
+                    <div class="jog-pads">
+                      <button id="jogMinusPad" type="button" class="jog-pad touch-hold" aria-label="Jog Minus">−</button>
+                      <button id="jogPlusPad" type="button" class="jog-pad touch-hold" aria-label="Jog Plus">+</button>
+                    </div>
+                    <div id="jogSelectedHint" class="selected-hint mono">선택 축: J1</div>
+                  </div>
+
+                  <!-- Sub-view 2: Move (Global Poses CRUD & Direct Move) -->
+                  <div id="jogSubMove" class="jog-subview hidden">
+                    <div class="section-head">
+                      <h3>Saved Global Poses (티칭 포인트)</h3>
+                      <div class="row-gap">
+                        <input id="newPoseName" type="text" placeholder="포즈 이름 (예: P5_Pick)" class="text-input" />
+                        <button id="addPoseBtn" type="button" class="btn-primary">+ 저장</button>
+                      </div>
+                    </div>
+                    <div id="poseListContainer" class="pose-list"></div>
+
+                    <div class="direct-box">
+                      <div class="section-head">
+                        <h4>직접 좌표 이동 (movej / movel)</h4>
+                        <button id="directMoveModeBtn" type="button" class="btn-outline small">기준: posj</button>
+                      </div>
+                      <div id="directFields" class="direct-fields"></div>
+                      <div class="row-gap">
+                        <button id="directLoadCurBtn" type="button" class="btn-outline flex-1">현재 위치</button>
+                        <button id="directExecBtn" type="button" class="btn-primary flex-1">▶ MoveJ</button>
+                        <button id="directMoveLBtn" type="button" class="btn-outline flex-1">━ MoveL</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Sub-view 3: Align -->
+                  <div id="jogSubAlign" class="jog-subview hidden">
+                    <div class="align-card">
+                      <h3>자세 정렬 (Align) &amp; 기본 위치</h3>
+                      <p class="muted small">현재 TCP 위치 (X, Y, Z)를 유지하며 손목 각도를 정렬하거나 기본 포즈로 이동합니다.</p>
+                      <div class="align-grid">
+                        <button data-align="vertical" type="button" class="align-btn">⬇ 수직 정렬<br/><span>Pitch +90°</span></button>
+                        <button data-align="horizontal" type="button" class="align-btn">➡ 수평 정렬<br/><span>Pitch 0°</span></button>
+                        <button data-align="roll_zero" type="button" class="align-btn">↺ Roll 0° 정렬<br/><span>J5 = 0°</span></button>
+                        <button data-align="home" type="button" class="align-btn primary">⌂ Home 이동<br/><span>P1_Home</span></button>
+                        <button data-align="zero" type="button" class="align-btn">0 영점 이동<br/><span>All 0°</span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- MODULE: TASK EDITOR (Full Phase 2 Workbench!) -->
+            <section id="tabTask" class="module-view task-module hidden">
+              <!-- ① CTR Command Editing Toolbar -->
+              <aside class="ctr-rail">
+                <button id="ctrCopyBtn" type="button" class="ctr-btn" title="복사"><span>⎘</span>Copy</button>
+                <button id="ctrCutBtn" type="button" class="ctr-btn" title="잘라내기"><span>✂</span>Cut</button>
+                <button id="ctrPasteBtn" type="button" class="ctr-btn" title="붙여넣기"><span>📋</span>Paste</button>
+                <button id="ctrDeleteBtn" type="button" class="ctr-btn danger" title="삭제"><span>🗑</span>Delete</button>
+                <div class="ctr-sep"></div>
+                <button id="ctrUpBtn" type="button" class="ctr-btn" title="위로"><span>▲</span>Up</button>
+                <button id="ctrDownBtn" type="button" class="ctr-btn" title="아래로"><span>▼</span>Down</button>
+                <button id="ctrIndentBtn" type="button" class="ctr-btn" title="들여쓰기"><span>→</span>Indent</button>
+                <button id="ctrOutdentBtn" type="button" class="ctr-btn" title="내어쓰기"><span>←</span>Outdent</button>
+                <button id="ctrSuppressBtn" type="button" class="ctr-btn" title="비활성(주석)"><span>⊘</span>Suppress</button>
+                <div class="ctr-sep"></div>
+                <button id="ctrCockpitBtn" type="button" class="ctr-btn accent-btn" title="Quick Control 조그 팝업"><span>⌖</span>Cockpit</button>
+              </aside>
+
+              <!-- ② Center Task List / Script Editor -->
+              <div class="task-list-pane">
+                <div class="task-toolbar">
+                  <select id="progSelect" class="text-input prog-sel" aria-label="Select program"></select>
+                  <button id="progNewBtn" type="button" class="btn-outline small">+ New</button>
+                  <button id="progSaveBtn" type="button" class="btn-primary small">💾 Save</button>
+                  <button id="progRepeatBtn" type="button" class="btn-outline small">1회</button>
+                  <div class="pill-switch small-switch">
+                    <button id="teTreeModeBtn" type="button" class="active">Task Tree</button>
+                    <button id="teScriptModeBtn" type="button" data-vlabel="scriptName">DRL Code</button>
+                  </div>
+                </div>
+
+                <!-- Tree View -->
+                <div id="teTreePane" class="te-tree-pane">
+                  <button id="teGlobalsToggle" type="button" class="tree-row head">
+                    <span id="teGlobalsCaret">▸</span> ↓ Global Variables &amp; Poses
+                  </button>
+                  <div id="taskGlobalPoses" class="task-globals hidden"></div>
+                  <div class="tree-row main">▾ ≡ Main Sub <span class="muted small">Singularity Handling = Guard Active</span></div>
+                  <div id="taskCmdList" class="task-cmd-list"></div>
+                  <div class="tree-row end">≡ End Main Sub</div>
+                </div>
+
+                <!-- Script View (Dialect-Synced!) -->
+                <div id="teScriptPane" class="te-script-pane hidden">
+                  <div class="script-bar">
+                    <span class="muted small">현재 제조사 문법: <strong id="scriptDialectLabel" data-vlabel="scriptName">DRL Code</strong></span>
+                    <div class="row-gap">
+                      <button id="scriptEditToggleBtn" type="button" class="btn-outline small">✎ 코드 편집</button>
+                      <button id="scriptApplyBtn" type="button" class="btn-primary small hidden">✓ 트리에 반영</button>
+                    </div>
+                  </div>
+                  <div id="scriptReadView" class="script-read mono"></div>
+                  <textarea id="scriptEditArea" class="script-edit mono hidden" spellcheck="false"></textarea>
+                  <div id="scriptErrBox" class="script-err hidden"></div>
+                </div>
+              </div>
+
+              <!-- ③④⑤ Right 3-Tab Pane: Command | Property | Monitoring -->
+              <div class="task-right-pane">
+                <div class="right-tabs">
+                  <button data-tertab="command" type="button" class="te-rtab">Command</button>
+                  <button data-tertab="property" type="button" class="te-rtab">Property</button>
+                  <button data-tertab="monitoring" type="button" class="te-rtab active">Monitoring</button>
+                </div>
+
+                <!-- Command Library -->
+                <div id="teRtabCommand" class="te-rtab-body hidden">
+                  <div class="muted small">클릭하면 선택한 명령어 바로 아래에 추가됩니다.</div>
+                  <div class="cmd-group">
+                    <strong>Motion</strong>
+                    <div class="cmd-grid">
+                      <button data-add-cmd="MOVE_J" type="button" class="cmd-add">Move J <span>+</span></button>
+                      <button data-add-cmd="MOVE_L" type="button" class="cmd-add">Move L <span>+</span></button>
+                      <button data-add-cmd="GRIPPER" type="button" class="cmd-add">Gripper <span>+</span></button>
+                      <button data-add-cmd="SET_VEL" type="button" class="cmd-add">Set Vel <span>+</span></button>
+                    </div>
+                  </div>
+                  <div class="cmd-group">
+                    <strong>Vision &amp; AI Policy</strong>
+                    <div class="cmd-grid">
+                      <button data-add-cmd="VISION" type="button" class="cmd-add">Vision Inspect <span>+</span></button>
+                      <button data-add-cmd="RUN_POLICY" type="button" class="cmd-add">ACT Policy <span>+</span></button>
+                    </div>
+                  </div>
+                  <div class="cmd-group">
+                    <strong>Signal (I/O)</strong>
+                    <div class="cmd-grid">
+                      <button data-add-cmd="SET_DO" type="button" class="cmd-add">Set DO <span>+</span></button>
+                      <button data-add-cmd="WAIT_DI" type="button" class="cmd-add">Wait DI <span>+</span></button>
+                    </div>
+                  </div>
+                  <div class="cmd-group">
+                    <strong>Frame &amp; Flow</strong>
+                    <div class="cmd-grid">
+                      <button data-add-cmd="SET_REF" type="button" class="cmd-add">Set Ref <span>+</span></button>
+                      <button data-add-cmd="SET_TCP" type="button" class="cmd-add">Set TCP <span>+</span></button>
+                      <button data-add-cmd="WAIT" type="button" class="cmd-add">Wait <span>+</span></button>
+                      <button data-add-cmd="REPEAT" type="button" class="cmd-add">Repeat <span>+</span></button>
+                      <button data-add-cmd="IF" type="button" class="cmd-add">If <span>+</span></button>
+                      <button data-add-cmd="ELSE" type="button" class="cmd-add">Else <span>+</span></button>
+                      <button data-add-cmd="SET_VAR" type="button" class="cmd-add">Set Var <span>+</span></button>
+                      <button data-add-cmd="LOG" type="button" class="cmd-add">Log <span>+</span></button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Property Inspector -->
+                <div id="teRtabProperty" class="te-rtab-body hidden">
+                  <div class="prop-head">
+                    <strong id="propLineTitle">선택 명령어 없음</strong>
+                    <span id="propTypeBadge" class="phase-tag">-</span>
+                  </div>
+                  <div id="propForm" class="prop-form"></div>
+                </div>
+
+                <!-- Monitoring (3D URDF + Path + Timers + Variables) -->
+                <div id="teRtabMonitoring" class="te-rtab-body monitoring-body">
+                  <div id="slotTask3D" class="task-3d-slot"></div>
+                  <div class="task-mon-stats">
+                    <div><span class="muted">Runner</span><strong id="teRunStatus">IDLE</strong></div>
+                    <div><span class="muted">Count</span><strong id="teCycleCount" class="mono">0</strong></div>
+                    <div><span class="muted">Cycle</span><strong id="teCycleTime" class="mono">0.00s</strong></div>
+                    <div><span class="muted">Total</span><strong id="teTotalTime" class="mono">0.00s</strong></div>
+                  </div>
+                  <div id="teVarsBox" class="vars-box mono">count = 0</div>
+                  <div class="path-legend muted small">
+                    <span class="dot-blue"></span> MoveL 직선 경로 &nbsp; <span class="dot-amber"></span> MoveJ 관절 경로
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- MODULE: STATUS -->
+            <section id="tabStatus" class="module-view status-module hidden">
+              <div class="subtab-bar two">
+                <button data-stsub="io" type="button" class="st-sub active">I/O Overview</button>
+                <button data-stsub="motor" type="button" class="st-sub">Slave / Motor Monitoring</button>
+              </div>
+              <div id="stIoPane" class="status-io-pane">
+                <div class="phase-banner">ℹ Virtual I/O 시뮬레이터: DI 칸을 누르면 외부 센서 입력을 흉내냅니다. DO는 프로그램(<code>set_digital_output</code>)이나 직접 눌러 제어합니다. 길게(더블클릭) 누르면 신호 이름을 편집할 수 있습니다.</div>
+                <div class="io-layout">
+                  <div class="io-main">
+                    <h3>Controller Digital Input (DI 1~16 · Virtual)</h3>
+                    <div id="stDiGrid" class="io-grid"></div>
+                    <h3>Controller Digital Output (DO 1~16)</h3>
+                    <div id="stDoGrid" class="io-grid"></div>
+                  </div>
+                  <div class="io-side">
+                    <h3>Flange Digital Output (OMX Gripper)</h3>
+                    <button id="stGripToggleBtn" type="button" class="io-pill live">
+                      <span id="stGripDot" class="io-dot">1</span>
+                      <span>FDO 1 Gripper (<strong id="stGripLbl">OPEN</strong>)</span>
+                    </button>
+                    <div class="info-card">
+                      <span>Supply Voltage</span>
+                      <strong class="ok mono">12.0 V</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div id="stMotorPane" class="status-motor-pane hidden">
+                <div class="motor-table">
+                  <div class="motor-row head"><span>Joint</span><span>DXL ID</span><span>Position</span><span>Limits</span><span>Mode</span></div>
+                  <div id="motorTableBody"></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- MODULE: VISION -->
+            <section id="tabVision" class="module-view vision-module hidden">
+              <div class="vz-layout">
+                <div class="vz-cam">
+                  <div class="vz-bar">
+                    <select id="vzRole"><option value="top">Top Cam (Eye-to-Hand)</option><option value="wrist">Wrist Cam (Eye-in-Hand)</option></select>
+                    <select id="vzSource"></select>
+                    <span id="vzCamState" class="muted small"></span>
+                  </div>
+                  <div id="vzStage" class="vz-stage">
+                    <img id="vzImg" alt="camera" />
+                    <svg id="vzSvg" viewBox="0 0 640 480" preserveAspectRatio="none"></svg>
+                    <div id="vzNoCam" class="vz-nocam hidden">카메라 프레임 없음</div>
+                  </div>
+                  <div id="vzHint" class="vz-hint hidden"></div>
+                </div>
+                <div class="vz-side">
+                  <div class="vz-tabs">
+                    <button data-vzsub="inspect" type="button" class="st-sub active">Inspect</button>
+                    <button data-vzsub="calib" type="button" class="st-sub">Calib</button>
+                    <button data-vzsub="camera" type="button" class="st-sub">Camera</button>
+                    <button data-vzsub="scene" type="button" class="st-sub">Scene</button>
+                  </div>
+                  <div id="vzPane" class="vz-pane"></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- MODULE: ROBOT PARAMETERS -->
+            <section id="tabParams" class="module-view params-module hidden">
+              <div class="params-grid">
+                <div class="card">
+                  <div class="card-head">
+                    <h3>TCP (Tool Center Point)</h3>
+                    <span id="pActiveTcpBadge" class="badge primary">Gripper_TCP</span>
+                  </div>
+                  <div id="tcpList" class="tcp-list"></div>
+                  <div class="form-grid-4">
+                    <input id="tcpNameIn" type="text" placeholder="이름" class="text-input" />
+                    <input id="tcpXIn" type="number" step="0.1" placeholder="X mm" class="text-input mono" />
+                    <input id="tcpYIn" type="number" step="0.1" placeholder="Y mm" class="text-input mono" />
+                    <input id="tcpZIn" type="number" step="0.1" placeholder="Z mm" class="text-input mono" />
+                  </div>
+                  <button id="saveTcpBtn" type="button" class="btn-primary full">+ TCP 저장 및 활성화</button>
+                </div>
+
+                <div class="card">
+                  <div class="card-head">
+                    <h3>User Coordinate Frame</h3>
+                    <span class="badge ok">활성</span>
+                  </div>
+                  <div class="form-grid-3">
+                    <label>Origin X (mm)<input id="ufX" type="number" step="1" class="text-input mono" /></label>
+                    <label>Origin Y (mm)<input id="ufY" type="number" step="1" class="text-input mono" /></label>
+                    <label>Origin Z (mm)<input id="ufZ" type="number" step="1" class="text-input mono" /></label>
+                    <label>Roll Rx (°)<input id="ufRx" type="number" step="1" class="text-input mono" /></label>
+                    <label>Pitch Ry (°)<input id="ufRy" type="number" step="1" class="text-input mono" /></label>
+                    <label>Yaw Rz (°)<input id="ufRz" type="number" step="1" class="text-input mono" /></label>
+                  </div>
+                  <div class="row-gap">
+                    <button id="saveUfBtn" type="button" class="btn-primary flex-1">좌표계 저장</button>
+                    <button id="teachUfBtn" type="button" class="btn-outline flex-1">현재 TCP를 원점으로</button>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-head"><h3>Safety Limits (안전 보호)</h3></div>
+                  <div class="form-grid-2">
+                    <label>바닥 Z 하한 (mm)<input id="safeFloorIn" type="number" step="0.5" class="text-input mono" /></label>
+                    <label>최대 관절 속도 (°/s)<input id="safeMaxVelIn" type="number" step="1" class="text-input mono" /></label>
+                  </div>
+                  <label class="chk-row"><input id="safe3peChk" type="checkbox" /> 3PE 양손 안전 스위치 인터록 사용</label>
+                  <button id="saveSafetyBtn" type="button" class="btn-primary full">안전 설정 저장</button>
+                </div>
+
+                <div class="card">
+                  <div class="card-head"><h3>제조사 프로필 &amp; 화면 모드</h3></div>
+                  <label class="field-row">
+                    <span>Vendor Profile (테마 + 레이아웃 + 스크립트 문법)</span>
+                    <select id="vendorSelect" class="text-input">
+                      <option value="doosan">Doosan Dr.Dart-Platform (하단 도크 · DRL)</option>
+                      <option value="hanwha">Hanwha HCR Rodi (좌측 레일 · 오렌지)</option>
+                      <option value="ur">UR PolyScope (상단 7탭 · URScript)</option>
+                      <option value="hyundai">Hyundai Hi6 TP (상단 탭 · HRScript)</option>
+                      <option value="neuromeka">Neuromeka Indy Conty (좌측 레일)</option>
+                      <option value="rainbow">Rainbow RB UI (좌측 레일)</option>
+                    </select>
+                  </label>
+                  <label class="chk-row"><input id="bezelModeChk" type="checkbox" /> Smart Pendant 실물 기기 베젤 표시</label>
+                  <label class="chk-row"><input id="portraitPreviewChk" type="checkbox" /> 태블릿 세로 레이아웃 미리보기</label>
+                </div>
+              </div>
+            </section>
+
+            <!-- MODULE: LOGS -->
+            <section id="tabLogs" class="module-view logs-module hidden">
+              <div class="pane-head">
+                <h3>System &amp; Alarm Logs</h3>
+                <button id="clearLogsBtn" type="button" class="btn-outline small">로그 지우기</button>
+              </div>
+              <div id="logsContainer" class="logs-list mono"></div>
+            </section>
+
+          </main>
+        </div><!-- /workspaceRow -->
+
+        <!-- 3. FLOATING QUICK CONTROL COCKPIT -->
+        <div id="cockpitDrawer" class="cockpit-drawer hidden">
+          <div class="cockpit-head">
+            <strong>⌖ Quick Control Cockpit</strong>
+            <button id="closeCockpitBtn" type="button" class="btn-outline small">✕</button>
+          </div>
+          <div class="cockpit-body">
+            <div class="cockpit-axes" id="cockpitAxes"></div>
+            <div class="ck-io" id="ckIo"></div>
+            <div class="row-gap">
+              <button id="ckGripOpen" type="button" class="btn-outline flex-1">Open</button>
+              <button id="ckGripClose" type="button" class="btn-outline flex-1">Grasp</button>
+              <button id="ckSavePose" type="button" class="btn-primary flex-1">+ Pose</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. FIXED INDUSTRIAL BOTTOM CONTROL BAR (68px Glove-Friendly Tablet Bar) -->
+        <footer id="dartFooter" class="dart-chrome field-footer">
+          <div class="footer-left">
+            <div class="speed-stepper" title="속도 오버라이드">
+              <button id="speedDecBtn" type="button" class="spd-step-btn">−</button>
+              <button id="speedBtn" type="button" class="speed-center numpad-trigger">
+                <span class="spd-lbl">SPEED</span>
+                <strong id="speedVal" class="mono">50%</strong>
+              </button>
+              <button id="speedIncBtn" type="button" class="spd-step-btn">+</button>
+            </div>
+            <button id="servoToggleBtn" type="button" class="servo-btn on">SERVO ON</button>
+            <button id="footer3peBtn" type="button" class="tpe-bar-btn touch-hold" title="길게 눌러 3PE 안전 허용 (Shift키 가능)">3PE 안전허용</button>
+          </div>
+
+          <div class="footer-center">
+            <button id="hwModeBtn" type="button" class="hw-mode-btn virtual">Virtual</button>
+            <button id="footerCockpitBtn" type="button" class="chrome-pill footer-tool-btn">⊞ Cockpit</button>
+            <button id="execPlayBtn" type="button" class="exec-btn play field-exec" title="실행 / 재개 (Play)">▶ PLAY</button>
+            <button id="execStepBtn" type="button" class="exec-btn step field-exec" title="단일 스텝 (Step)">⏭ STEP</button>
+          </div>
+
+          <div class="footer-right">
+            <button id="execPauseBtn" type="button" class="exec-btn pause field-pause" title="일시정지 (Pause)">⏸ PAUSE</button>
+            <button id="execStopBtn" type="button" class="exec-btn stop field-stop" title="즉시 정지 (Stop)">■ STOP</button>
+          </div>
+        </footer>
+
+        <!-- Toast & Modals -->
+        <div id="toast" class="toast hidden"></div>
+
+        <div id="numpadModal" class="modal-backdrop hidden">
+          <div class="numpad-card">
+            <div class="numpad-head">
+              <strong id="npTitle">Value</strong>
+              <span id="npRange" class="mono">0 ~ 100</span>
+            </div>
+            <div class="numpad-body">
+              <div id="npDisplay" class="numpad-display mono">0</div>
+              <div class="numpad-adj">
+                <button data-npadj="-5" type="button">-5</button>
+                <button data-npadj="-1" type="button">-1</button>
+                <button data-npadj="1" type="button">+1</button>
+                <button data-npadj="5" type="button">+5</button>
+              </div>
+              <div class="numpad-keys">
+                <button data-npk="7" type="button">7</button><button data-npk="8" type="button">8</button><button data-npk="9" type="button">9</button>
+                <button data-npk="4" type="button">4</button><button data-npk="5" type="button">5</button><button data-npk="6" type="button">6</button>
+                <button data-npk="1" type="button">1</button><button data-npk="2" type="button">2</button><button data-npk="3" type="button">3</button>
+                <button data-npk="±" type="button">±</button><button data-npk="0" type="button">0</button><button data-npk="." type="button">.</button>
+              </div>
+              <div class="numpad-actions">
+                <button id="npBsBtn" type="button">⌫</button>
+                <button id="npClearBtn" type="button">Clear</button>
+                <button id="npCancelBtn" type="button">취소</button>
+                <button id="npOkBtn" type="button" class="primary">확인</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="bringupModal" class="modal-backdrop hidden">
+          <div class="wifi-card bringup-card">
+            <div class="numpad-head">
+              <strong>🚀 실물 로봇 · AI 원클릭 시스템 준비 (Domain 38)</strong>
+              <button id="closeBringupBtn" type="button" class="btn-outline small">✕</button>
+            </div>
+            <div class="wifi-body">
+              <div id="bringupChecklist" class="bringup-list"></div>
+              <div id="bringupStepBox" class="bringup-step mono">대기 중</div>
+              <label class="chk-row"><input id="bringupInitPosChk" type="checkbox" checked /> 브링업 시 초기 자세로 상승 (<code>init_position:=true</code>)</label>
+              <div class="muted small">⚠ 실행 전 로봇 12V 전원을 켜고, 팔 주변을 비워주세요. (포트 자동 탐색)</div>
+              <div class="row-gap">
+                <button id="bringupStartAllBtn" type="button" class="btn-primary flex-1">🚀 원클릭 전체 준비</button>
+                <button id="bringupRefreshBtn" type="button" class="btn-outline">🔄</button>
+              </div>
+              <button id="bringupStopDrvBtn" type="button" class="btn-outline danger full">⏹ OMX-F 드라이버 정지 (Virtual 복귀)</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="wifiModal" class="modal-backdrop hidden">
+          <div class="wifi-card">
+            <div class="numpad-head">
+              <strong>📡 태블릿 연결 &amp; 전체화면 안내</strong>
+              <button id="closeWifiBtn" type="button" class="btn-outline small">✕</button>
+            </div>
+            <div class="wifi-body">
+              <div class="wifi-box">
+                <div class="muted small">같은 Wi-Fi / 핫스팟에서 태블릿 브라우저로 아래 주소 접속:</div>
+                <div id="wifiUrlList" class="wifi-urls mono"></div>
+              </div>
+              <div class="wifi-tip">
+                <p><strong>전용 티칭펜던트처럼 쓰기(PWA)</strong>: iPad Safari / Android Chrome 메뉴 → <em>홈 화면에 추가</em> 후 실행하면 주소창 없이 전체화면으로 동작합니다.</p>
+                <p><strong>안전 Watchdog</strong>: Jog 버튼을 길게 누르는 중 손가락을 떼거나 통신이 0.22초 이상 지연되면 즉시 자동 정지합니다.</p>
+              </div>
+              <button id="enterFullscreenBtn" type="button" class="btn-primary full">⛶ 지금 전체화면 전환</button>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /pendantScreen -->
+
+      <!-- Optional Physical Right Grip (Mushroom E-STOP) -->
+      <aside id="rightHardwareGrip" class="hw-grip">
+        <div class="hw-estop-wrap">
+          <button id="hwEstopBtn" type="button" class="hw-estop-collar" title="물리 비상정지 버튼">
+            <span class="hw-estop-cap">STOP</span>
+          </button>
+          <span class="hw-estop-lbl">E-STOP</span>
+        </div>
+        <div class="hw-wifi-led">
+          <span class="conn-dot"></span>
+          <span>Live<br/>SSE</span>
+        </div>
+        <div class="hw-grip-foot">Dart<br/>Pad</div>
+      </aside>
+
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=4"></script>
+</body>
+</html>

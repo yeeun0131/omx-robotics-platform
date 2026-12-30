@@ -1,0 +1,14 @@
+{
+  "name": "Task_ACT_StackBox_Demo",
+  "description": "티칭펜던트 I/O + MoveJ + LeRobot ACT 모방학습(act_stack_box_v2 / 060000) 통합 Pick & Place 시퀀스",
+  "commands": [
+    { "id": 1, "type": "SET_DO", "indent": 0, "suppressed": false, "params": { "ch": 1, "val": 1 } },
+    { "id": 2, "type": "SET_DO", "indent": 0, "suppressed": false, "params": { "ch": 2, "val": 0 } },
+    { "id": 3, "type": "MOVE_J", "indent": 0, "suppressed": false, "params": { "target_mode": "pose", "target": "P4_Inspect_Ready", "vel": 60, "acc": 120, "r": 0, "mod": "ABS" } },
+    { "id": 4, "type": "LOG", "indent": 0, "suppressed": false, "params": { "msg": "ACT 모방학습(act_stack_box_v2 / 060000) 박스 Pick & Place 시작" } },
+    { "id": 5, "type": "RUN_POLICY", "indent": 0, "suppressed": false, "params": { "model": "act_stack_box_v2", "checkpoint": "060000", "duration_s": 15, "publish_to_robot": true } },
+    { "id": 6, "type": "SET_DO", "indent": 0, "suppressed": false, "params": { "ch": 2, "val": 1 } },
+    { "id": 7, "type": "MOVE_J", "indent": 0, "suppressed": false, "params": { "target_mode": "pose", "target": "P1_Home", "vel": 60, "acc": 120, "r": 0, "mod": "ABS" } },
+    { "id": 8, "type": "SET_DO", "indent": 0, "suppressed": false, "params": { "ch": 1, "val": 0 } }
+  ]
+}
