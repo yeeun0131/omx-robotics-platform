@@ -1247,7 +1247,12 @@ class PendantController:
             if ok:
                 self._log(f"[Dataset] {msg}", "OK")
         elif action == "vlm_ask":
-            ok, msg, extra = v.vlm_ask(str(body.get("prompt", "")), str(body.get("model", "")))
+            ok, msg, extra = v.vlm_ask(
+                str(body.get("prompt", "")),
+                str(body.get("model", "")),
+                temperature=float(body.get("temperature", 0.0)),
+                max_side=int(body.get("max_side", 640)),
+            )
             if ok:
                 self._log(f"[VLM] {msg}", "OK")
         elif action == "vlm_refresh":
@@ -1255,6 +1260,16 @@ class PendantController:
             ok = bool(st.get("online"))
             msg = f"Ollama 연결됨 ({len(st.get('models', []))}개 모델)" if ok else (st.get("error") or "Ollama 오프라인")
             extra = st
+        elif action == "vlm_start_server":
+            ok, msg = v.vlm.start_server()
+            extra = v.vlm.status(force=True)
+            if ok:
+                self._log(f"[VLM] {msg}", "OK")
+        elif action == "vlm_pick_place":
+            ok, msg, extra = self.start_vlm_pick_place(body)
+        elif action == "vlm_stop":
+            self.runner.stop()
+            ok, msg = True, "VLM Pick & Place 정지"
         elif action == "set_cam_ctrl":
             ok, msg = v.set_camera_control(str(body.get("key", "")), body.get("value", 0))
         elif action == "reset_cam_ctrl":
@@ -1267,6 +1282,118 @@ class PendantController:
             return False, f"알 수 없는 비전 동작: {action}", None
         self._notify()
         return ok, msg, extra
+
+    def start_vlm_pick_place(self, body: Dict[str, Any]) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Run VLM (+CV refinement) Pick & Place safely through ProgramRunner."""
+        v = self.vision
+        place_key = str(body.get("place", "P1_Home")).strip() or "P1_Home"
+        use_last = bool(body.get("use_last", False))
+        ignore_fail = bool(body.get("ignore_fail", False))
+        prompt = str(body.get("prompt", "")).strip()
+        model = str(body.get("model", "")).strip()
+
+        res: Optional[Dict[str, Any]] = None
+        if use_last and v.last_result and v.last_result.get("posx"):
+            res = dict(v.last_result)
+        else:
+            job_patch: Dict[str, Any] = {"detector": "vlm"}
+            if prompt:
+                job_patch["prompt"] = prompt
+            if model:
+                job_patch["vlm_model"] = model
+            if "cv_refine" in body:
+                job_patch["cv_refine"] = bool(body["cv_refine"])
+            if "temperature" in body:
+                job_patch["temperature"] = float(body["temperature"])
+            if "max_side" in body:
+                job_patch["max_side"] = int(body["max_side"])
+            v.save_job("job_vlm", job_patch)
+            ok, msg, res = v.inspect("job_vlm")
+            if not ok or not res:
+                return False, msg, None
+
+        if res.get("count", 0) <= 0 or not res.get("posx") or not res.get("posx_above"):
+            return False, "파지할 대상 또는 로봇 좌표가 없습니다. 먼저 캘리브레이션과 VLM 검사를 확인하세요.", res
+        if not res.get("passed") and not ignore_fail:
+            return False, "FAIL 판정 부품입니다 (불량 부품은 파지하지 않음). 강제 파지가 필요하면 양품 조건을 확인하세요.", res
+
+        can_ok, can_msg = self._can_start_motion(allow_from_safe_stop=False)
+        if not can_ok:
+            return False, f"로봇 모션 시작 불가: {can_msg}", res
+
+        posx = [round(float(x), 1) for x in res["posx"]]
+        posx_above = [round(float(x), 1) for x in res["posx_above"]]
+
+        # Pre-check IK reachability for pick poses
+        with self._lock:
+            tcp = self._active_tcp_xyz()
+            seed = list(self.q_deg)
+        sol_up, err_up = inverse_kinematics(posx_above, tcp_xyz_mm=tcp, seed_q_deg=seed)
+        if sol_up is None:
+            return False, f"접근 위치 도달 불가 {posx_above}: {err_up}", res
+        sol_dn, err_dn = inverse_kinematics(posx, tcp_xyz_mm=tcp, seed_q_deg=sol_up)
+        if sol_dn is None:
+            return False, f"파지 위치 도달 불가 {posx}: {err_dn}", res
+
+        # Place target zones (inside OMX-F top-down reach)
+        place_zones: Dict[str, List[float]] = {
+            "right_zone": [180.0, -100.0, 15.0, 90.0, 0.0],
+            "left_zone": [180.0, 100.0, 15.0, 90.0, 0.0],
+            "front_zone": [225.0, 0.0, 15.0, 90.0, 0.0],
+        }
+        cmds: List[Dict[str, Any]] = [
+            {"id": 1, "type": "GRIPPER", "indent": 0, "suppressed": False, "params": {"action": "release", "pos_deg": 45}},
+            {"id": 2, "type": "MOVE_L", "indent": 0, "suppressed": False,
+             "params": {"target_mode": "expr", "expr": str(posx_above), "vel": 60, "acc": 100, "r": 0, "ref": "Base", "mod": "ABS"}},
+            {"id": 3, "type": "MOVE_L", "indent": 0, "suppressed": False,
+             "params": {"target_mode": "expr", "expr": str(posx), "vel": 45, "acc": 80, "r": 0, "ref": "Base", "mod": "ABS"}},
+            {"id": 4, "type": "GRIPPER", "indent": 0, "suppressed": False, "params": {"action": "grasp", "pos_deg": 8}},
+            {"id": 5, "type": "MOVE_L", "indent": 0, "suppressed": False,
+             "params": {"target_mode": "expr", "expr": str(posx_above), "vel": 60, "acc": 100, "r": 0, "ref": "Base", "mod": "ABS"}},
+        ]
+        if place_key in place_zones:
+            p_dn = list(place_zones[place_key])
+            p_up = [p_dn[0], p_dn[1], round(p_dn[2] + 40.0, 1), p_dn[3], p_dn[4]]
+            sol_pu, err_pu = inverse_kinematics(p_up, tcp_xyz_mm=tcp, seed_q_deg=sol_up)
+            if sol_pu is None:
+                return False, f"Place 접근 위치 도달 불가 {p_up}: {err_pu}", res
+            sol_pd, err_pd = inverse_kinematics(p_dn, tcp_xyz_mm=tcp, seed_q_deg=sol_pu)
+            if sol_pd is None:
+                return False, f"Place 위치 도달 불가 {p_dn}: {err_pd}", res
+            cmds.extend([
+                {"id": 6, "type": "MOVE_L", "indent": 0, "suppressed": False,
+                 "params": {"target_mode": "expr", "expr": str(p_up), "vel": 60, "acc": 100, "r": 0, "ref": "Base", "mod": "ABS"}},
+                {"id": 7, "type": "MOVE_L", "indent": 0, "suppressed": False,
+                 "params": {"target_mode": "expr", "expr": str(p_dn), "vel": 45, "acc": 80, "r": 0, "ref": "Base", "mod": "ABS"}},
+                {"id": 8, "type": "GRIPPER", "indent": 0, "suppressed": False, "params": {"action": "release", "pos_deg": 45}},
+                {"id": 9, "type": "MOVE_L", "indent": 0, "suppressed": False,
+                 "params": {"target_mode": "expr", "expr": str(p_up), "vel": 60, "acc": 100, "r": 0, "ref": "Base", "mod": "ABS"}},
+            ])
+            poses = self.workcell.get("poses", {})
+            ready_pose = "P4_Inspect_Ready" if "P4_Inspect_Ready" in poses else "P1_Home"
+            if ready_pose in poses:
+                cmds.append({"id": 10, "type": "MOVE_J", "indent": 0, "suppressed": False,
+                             "params": {"target_mode": "pose", "target": ready_pose, "vel": 60, "acc": 120, "r": 0, "mod": "ABS"}})
+        else:
+            poses = self.workcell.get("poses", {})
+            pose_name = place_key if place_key in poses else ("P1_Home" if "P1_Home" in poses else next(iter(poses), ""))
+            if pose_name:
+                cmds.append({"id": 6, "type": "MOVE_J", "indent": 0, "suppressed": False,
+                             "params": {"target_mode": "pose", "target": pose_name, "vel": 60, "acc": 120, "r": 0, "mod": "ABS"}})
+            cmds.append({"id": 7, "type": "GRIPPER", "indent": 0, "suppressed": False, "params": {"action": "release", "pos_deg": 45}})
+
+        self._claim_control_from_studio()
+        self.active_program = {
+            "name": "VLM_Auto_PickPlace",
+            "description": f"VLM+CV 자동 파지 ({res.get('label') or 'part'} → {place_key})",
+            "commands": cmds,
+        }
+        run_ok, run_msg = self.runner.start()
+        if not run_ok:
+            return False, run_msg, res
+        refined_tag = "CV정밀" if res.get("cv_refined") else "VLM"
+        self._log(f"[VLM Pick&Place] ({refined_tag}) X={posx[0]} Y={posx[1]} Z={posx[2]} R={posx[4]}° → {place_key}", "OK")
+        return True, f"VLM Pick & Place 시작 ({refined_tag}: X{posx[0]} Y{posx[1]} R{posx[4]}° → {place_key})", {"result": res, "place": place_key}
 
     def _yield_control_to_studio(self, source: str = "pen_drawing") -> None:
         """Called when Pen Drawing takes control: stop conflicting Pendant motion & ACT policy."""

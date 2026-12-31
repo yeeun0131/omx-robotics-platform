@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 from backend.core.controller import PendantController
 from backend.motion.dialects import ir_to_script, script_to_ir
 from backend.core.server import make_server
-from backend.vision.vision import apply_h, solve_homography
+from backend.vision.vision import apply_h, refine_vlm_object, solve_homography
 from backend.vision.vlm_client import parse_vlm_inspection
 from backend.vision.yolo_detector import judge_yolo
 
@@ -270,7 +270,7 @@ class TestVlmIntegration(unittest.TestCase):
 
     def test_job_vlm_inspect_and_vlm_ask(self) -> None:
         # Mock OllamaVlmClient methods so tests run offline deterministically
-        self.v.vlm.inspect_image = lambda img, prompt="", model="": (
+        self.v.vlm.inspect_image = lambda img, prompt="", model="", **kw: (
             [{
                 "u": 220.0, "v": 200.0, "bbox": [180.0, 160.0, 260.0, 240.0],
                 "angle_deg": 0.0, "area": 6400, "major_px": 80.0, "minor_px": 80.0,
@@ -287,13 +287,55 @@ class TestVlmIntegration(unittest.TestCase):
         self.assertAlmostEqual(res["x"], 200.0, delta=3)
         self.assertAlmostEqual(res["y"], 50.0, delta=3)
 
-        self.v.vlm.ask = lambda img, prompt="", model="": {
+        self.v.vlm.ask = lambda img, prompt="", model="", **kw: {
             "prompt": prompt, "answer": "빨간 부품과 파란 부품이 있습니다.", "model": "qwen3.5:9b", "elapsed_s": 1.5, "ts": 1.0
         }
         ok, msg, ans = self.ctrl.vision_action("vlm_ask", {"prompt": "뭐가 있어?", "model": "qwen3.5:9b"})
         self.assertTrue(ok, msg)
         self.assertEqual(ans["answer"], "빨간 부품과 파란 부품이 있습니다.")
         self.assertEqual(self.v.snapshot()["vlm_chat"]["answer"], "빨간 부품과 파란 부품이 있습니다.")
+
+    def test_cv_refine_vlm_object_accuracy(self) -> None:
+        img = self.v.get_frame()
+        # Noisy VLM bbox & wrong angle (-15 deg) around red part (true u=220, v=200, angle=20 deg)
+        obj = {"u": 208.0, "v": 237.6, "bbox": [166.0, 170.0, 265.0, 255.0], "angle_deg": -15.0, "area": 8000, "pass": True, "reasons": []}
+        refined = refine_vlm_object(img, obj)
+        self.assertTrue(refined["cv_refined"])
+        self.assertAlmostEqual(refined["u"], 220.0, delta=3.5)
+        self.assertAlmostEqual(refined["v"], 200.0, delta=3.5)
+        self.assertAlmostEqual(refined["angle_deg"], 20.0, delta=5.0)
+
+    def test_vlm_pick_place_end_to_end(self) -> None:
+        # Mock VLM returning rough bbox on red part (PASS)
+        self.v.vlm.inspect_image = lambda img, prompt="", model="", **kw: (
+            [{
+                "u": 210.0, "v": 215.0, "bbox": [166.0, 170.0, 265.0, 255.0],
+                "angle_deg": -15.0, "area": 8000, "major_px": 99.0, "minor_px": 85.0,
+                "fill": 1.0, "label": "Red_part", "conf": 0.95, "pass": True, "reasons": [],
+            }],
+            {"summary": "빨간 부품 양품", "passed": True, "model": "qwen3.5:9b", "elapsed_s": 1.0},
+        )
+        ok, msg, extra = self.ctrl.vision_action("vlm_pick_place", {"place": "right_zone"})
+        self.assertTrue(ok, msg)
+        self.assertTrue(extra["result"]["cv_refined"])
+        for _ in range(3000):
+            self.ctrl.step(0.02)
+            if self.ctrl.runner.status in ("COMPLETED", "ERROR", "IDLE"):
+                break
+        self.assertEqual(self.ctrl.runner.status, "COMPLETED", self.ctrl.runner.error_msg)
+
+        # FAIL part must be refused safely
+        self.v.vlm.inspect_image = lambda img, prompt="", model="", **kw: (
+            [{
+                "u": 430.0, "v": 290.0, "bbox": [380.0, 250.0, 480.0, 330.0],
+                "angle_deg": -30.0, "area": 8000, "major_px": 100.0, "minor_px": 80.0,
+                "fill": 1.0, "label": "Blue_part", "conf": 0.92, "pass": False, "reasons": ["구멍 결함"],
+            }],
+            {"summary": "불량 부품", "passed": False, "model": "qwen3.5:9b", "elapsed_s": 1.0},
+        )
+        ok_f, msg_f, _ = self.ctrl.vision_action("vlm_pick_place", {"place": "right_zone"})
+        self.assertFalse(ok_f)
+        self.assertIn("FAIL", msg_f)
 
 
 if __name__ == "__main__":

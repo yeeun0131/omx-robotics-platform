@@ -13,7 +13,10 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -161,6 +164,40 @@ class OllamaVlmClient:
         self.host = host.rstrip("/")
         self.default_model = default_model
         self._status_cache: Tuple[float, Dict[str, Any]] = (0.0, {})
+        self._proc: Optional[subprocess.Popen[Any]] = None
+
+    @staticmethod
+    def _find_binary() -> Optional[str]:
+        local_bin = Path.home() / ".local" / "bin" / "ollama"
+        if local_bin.is_file() and os.access(local_bin, os.X_OK):
+            return str(local_bin)
+        return shutil.which("ollama")
+
+    def start_server(self, wait_s: float = 8.0) -> Tuple[bool, str]:
+        st = self.status(force=True)
+        if st.get("online"):
+            return True, f"Ollama 서버가 이미 실행 중입니다 ({len(st.get('models', []))}개 모델)"
+        binary = self._find_binary()
+        if not binary:
+            return False, "ollama 실행 파일을 찾을 수 없습니다 (~/.local/bin/ollama)"
+        try:
+            self._proc = subprocess.Popen(
+                [binary, "serve"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return False, f"Ollama 실행 실패: {exc}"
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            time.sleep(0.3)
+            st = self.status(force=True)
+            if st.get("online"):
+                return True, f"Ollama 서버 시작 완료 ({len(st.get('models', []))}개 모델)"
+            if self._proc.poll() is not None:
+                return False, f"Ollama 서버가 즉시 종료되었습니다 (exit={self._proc.returncode})"
+        return False, "Ollama 서버 응답 대기 시간 초과 — 잠시 후 새로고침(↺)해 보세요."
 
     def _http_json(self, path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 5.0) -> Dict[str, Any]:
         url = f"{self.host}{path}"
@@ -214,10 +251,12 @@ class OllamaVlmClient:
         system: str = "",
         as_json: bool = False,
         think: bool = False,
+        temperature: float = 0.0,
+        max_side: int = 640,
         timeout: float = 120.0,
-    ) -> Tuple[str, str, float]:
+    ) -> Tuple[str, str, float, int, int]:
         use_model = (model or "").strip() or self.default_model
-        b64 = _encode_jpeg_b64(img)
+        b64 = _encode_jpeg_b64(img, max_side=max(256, int(max_side)))
         messages: List[Dict[str, Any]] = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -227,6 +266,7 @@ class OllamaVlmClient:
             "messages": messages,
             "stream": False,
             "think": think,
+            "options": {"temperature": float(temperature)},
         }
         if as_json:
             payload["format"] = "json"
@@ -235,19 +275,31 @@ class OllamaVlmClient:
         elapsed = round(time.monotonic() - t0, 2)
         msg = resp.get("message") or {}
         content = str(msg.get("content") or "").strip()
-        return content, use_model, elapsed
+        p_tok = int(resp.get("prompt_eval_count") or 0)
+        e_tok = int(resp.get("eval_count") or 0)
+        return content, use_model, elapsed, p_tok, e_tok
 
-    def ask(self, img: Image.Image, prompt: str, model: str = "", timeout: float = 120.0) -> Dict[str, Any]:
+    def ask(
+        self,
+        img: Image.Image,
+        prompt: str,
+        model: str = "",
+        temperature: float = 0.0,
+        max_side: int = 640,
+        timeout: float = 120.0,
+    ) -> Dict[str, Any]:
         q = (prompt or "").strip()
         if not q:
             raise ValueError("프롬프트를 입력하세요.")
-        answer, use_model, elapsed = self._chat(
+        answer, use_model, elapsed, p_tok, e_tok = self._chat(
             img,
             q,
             model=model,
             system="당신은 로봇 비전 검사 어시스턴트입니다. 이미지를 보고 간결하고 정확하게 한국어로 답하세요.",
             as_json=False,
             think=False,
+            temperature=temperature,
+            max_side=max_side,
             timeout=timeout,
         )
         return {
@@ -255,6 +307,8 @@ class OllamaVlmClient:
             "answer": answer,
             "model": use_model,
             "elapsed_s": elapsed,
+            "prompt_tokens": p_tok,
+            "eval_tokens": e_tok,
             "ts": time.time(),
         }
 
@@ -263,10 +317,12 @@ class OllamaVlmClient:
         img: Image.Image,
         prompt: str,
         model: str = "",
+        temperature: float = 0.0,
+        max_side: int = 640,
         timeout: float = 120.0,
     ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         W, H = img.size
-        user_inst = (prompt or "").strip() or "작업대 위 부품을 찾고 결함(구멍/파손)이 없으면 PASS, 있으면 FAIL로 판정해줘."
+        user_inst = (prompt or "").strip() or "로봇 그리퍼로 안전하게 집을 수 있는 가장 적합한 정상 물체 1개를 찾고 PASS로 판정해줘."
         system_prompt = (
             "당신은 로봇 비전 검사기입니다.\n"
             "반드시 아래 형식의 JSON 객체만 출력하세요:\n"
@@ -286,16 +342,20 @@ class OllamaVlmClient:
             "}\n"
             "물체가 없으면 objects를 빈 배열 []로, passed를 false로 출력하세요."
         )
-        raw, use_model, elapsed = self._chat(
+        raw, use_model, elapsed, p_tok, e_tok = self._chat(
             img,
             user_inst,
             model=model,
             system=system_prompt,
             as_json=True,
             think=False,
+            temperature=temperature,
+            max_side=max_side,
             timeout=timeout,
         )
         objs, meta = parse_vlm_inspection(raw, (W, H), coord_scale="norm1000")
         meta["model"] = use_model
         meta["elapsed_s"] = elapsed
+        meta["prompt_tokens"] = p_tok
+        meta["eval_tokens"] = e_tok
         return objs, meta

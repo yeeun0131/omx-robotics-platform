@@ -75,6 +75,8 @@ function syncViewerSlot() {
     viewer.mountTo($('#slotJog3D'));
   } else if (ui.activeTab === 'task' && ui.teRightTab === 'monitoring') {
     viewer.mountTo($('#slotTask3D'));
+  } else if (ui.activeTab === 'vision') {
+    viewer.mountTo($('#slotVision3D'));
   }
 }
 
@@ -85,7 +87,10 @@ function switchTab(tab) {
   document.querySelectorAll('.mod-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   syncViewerSlot();
-  if (tab === 'vision') vision.render();
+  if (tab === 'vision') {
+    vision.render();
+    setTimeout(() => viewer.resize(), 120);
+  }
   if (tab === 'jog') ensureJogPipLoop();
 }
 

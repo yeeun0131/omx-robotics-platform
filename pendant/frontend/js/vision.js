@@ -3,6 +3,15 @@
 const W = 640;
 const H = 480;
 
+const VLM_PRESETS = [
+  { id: 'scene', label: '장면 설명', prompt: '현재 카메라 화면에 보이는 물체들의 종류, 색상, 대략적인 위치와 상태를 간단히 설명해줘.' },
+  { id: 'list', label: '목록형 응답', prompt: '화면에 보이는 물체를 한 줄에 하나씩, 색과 모양·상태만 적으세요. 보이지 않는 것은 적지 마세요.' },
+  { id: 'count', label: '개수 세기', prompt: '작업대 위에 놓인 물체가 총 몇 개인지, 양품과 불량으로 나누어 숫자만 정확히 답해줘.' },
+  { id: 'detect', label: '객체 탐지', prompt: '작업대 위의 모든 주요 물체를 찾고, 각 물체의 이름과 위치를 표시해줘. 특별한 이상이 없으면 PASS로 판정해줘.' },
+  { id: 'qa', label: '양불 검사', prompt: '작업대 위 물체들을 검사해서 파손·구멍·오염 등 이상이 없으면 PASS, 이상이 있으면 FAIL과 이유를 판정해줘.' },
+  { id: 'pick', label: '파지 대상', prompt: '로봇 그리퍼로 안전하게 집을 수 있는 가장 적합한 정상 물체 1개를 찾고 PASS로 판정해줘.' },
+];
+
 export function createVision({ api, numpad, showToast, getSnap, isActive }) {
   const $ = (s) => document.querySelector(s);
   const st = {
@@ -12,9 +21,16 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     polCkpt: '060000',
     polDur: 40,
     vlmModel: '',
-    vlmPrompt: '작업대 위에 어떤 부품들이 있고, 결함이 있는 부품이 있는지 알려줘.',
+    vlmPreset: 'pick',
+    vlmPrompt: VLM_PRESETS[5].prompt,
+    vlmTemp: 0.0,
+    vlmMaxSide: 640,
+    vlmCvObb: true,
+    vlmPlace: 'right_zone',
     vlmBusy: false,
+    vlmStarting: false,
     inspectBusy: false,
+    pickBusy: false,
     pickRow: -1, // calibration row waiting for an image click
     moveId: -1, // virtual part waiting for an image click
     draft: Array.from({ length: 4 }, () => ({ px: null, rb: null })),
@@ -49,7 +65,20 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     (v.objects || []).forEach((o, i) => {
       const cls = o.pass ? 'ok' : 'ng';
       const tag = o.label ? `${o.label} ${Math.round((o.conf || 0) * 100)}% ` : '';
-      if (o.bbox) {
+      if (o.cv_refined) {
+        if (o.vlm_bbox) {
+          const [vx1, vy1, vx2, vy2] = o.vlm_bbox;
+          s += `<rect x="${vx1}" y="${vy1}" width="${vx2 - vx1}" height="${vy2 - vy1}" fill="none" stroke="#22d3ee" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.75"/>`;
+        }
+        const a = (o.angle_deg * Math.PI) / 180;
+        const hw = o.major_px / 2; const hh = o.minor_px / 2;
+        const pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => `${(o.u + x * Math.cos(a) - y * Math.sin(a)).toFixed(1)},${(o.v + x * Math.sin(a) + y * Math.cos(a)).toFixed(1)}`).join(' ');
+        const ax = o.u + hw * Math.cos(a); const ay = o.v + hw * Math.sin(a);
+        s += `<polygon points="${pts}" class="vz-box ${cls} ${o.selected ? 'sel' : ''}"/>`;
+        s += `<line x1="${o.u}" y1="${o.v}" x2="${ax.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="#facc15" stroke-width="2"/>`;
+        s += `<circle cx="${o.u}" cy="${o.v}" r="4" class="vz-dot ${cls}"/>`;
+        s += `<text x="${o.u + 8}" y="${Math.max(16, o.v - hh - 8)}" class="vz-lbl ${cls}">#${i + 1} ${tag}${o.pass ? 'PASS' : 'FAIL'} ${o.angle_deg}°${o.x !== undefined ? ` (${o.x}, ${o.y})` : ''}</text>`;
+      } else if (o.bbox) {
         const [x1, y1, x2, y2] = o.bbox;
         s += `<rect x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" class="vz-box ${cls} ${o.selected ? 'sel' : ''}"/>`;
         s += `<circle cx="${o.u}" cy="${o.v}" r="4" class="vz-dot ${cls}"/>`;
@@ -80,7 +109,7 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     let res = '<div class="muted small">아직 검사 결과가 없습니다. ▶ Inspect 를 눌러보세요.</div>';
     if (r) {
       const clsInfo = r.label ? `<span>class</span><b>${esc(r.label)} (${Math.round((r.conf || 0) * 100)}%)</b>` : '';
-      const vlmSum = r.vlm_summary ? `<div class="small" style="margin-top:5px;"><b>VLM (${esc(r.vlm_model || '')}${r.vlm_elapsed_s ? `, ${r.vlm_elapsed_s}s` : ''}):</b> ${esc(r.vlm_summary)}</div>` : '';
+      const vlmSum = r.vlm_summary ? `<div class="small" style="margin-top:5px;"><b>VLM (${esc(r.vlm_model || '')}${r.vlm_elapsed_s ? `, ${r.vlm_elapsed_s}s` : ''}${r.cv_refined ? ' · CV정밀✔' : ''}):</b> ${esc(r.vlm_summary)}</div>` : '';
       res = `<div class="vz-verdict ${r.passed ? 'ok' : 'ng'}">${r.count === 0 ? 'NO PART' : (r.passed ? 'PASS' : 'FAIL')}</div>
         <div class="vz-kv mono"><span>job</span><b>${esc(r.job)}</b><span>검출</span><b>${r.count} (P${r.n_pass}/F${r.n_fail})</b>${clsInfo}
         <span>pixel</span><b>${r.u ?? '–'}, ${r.v ?? '–'} / ${r.angle ?? '–'}°</b>
@@ -96,8 +125,12 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     const curVlmJobModel = job.vlm_model || vlm.default_model || vlmList[0];
     const vlmModelOpts = vlmList.map((m) => `<option value="${esc(m)}" ${m === curVlmJobModel ? 'selected' : ''}>${esc(m)}</option>`).join('');
     const detFields = isVlm
-      ? `<div class="vz-calstat ${vlm.online ? 'ok' : 'ng'}">${vlm.online ? `✔ Ollama 연결됨 (${esc(vlm.host || '')})` : `⚠ Ollama 오프라인 — ~/.local/bin/ollama serve 필요`}</div>
+      ? `<div class="row-gap" style="align-items:center;">
+          <div class="vz-calstat flex-1 ${vlm.online ? 'ok' : 'ng'}">${vlm.online ? `✔ Ollama 연결됨 (${esc(vlm.host || '')})` : `⚠ Ollama 오프라인`}</div>
+          ${vlm.online ? '' : btn('vzVlmStartSrv', st.vlmStarting ? '⏳ 켜는 중...' : '▶ 서버 켜기', 'btn-primary small')}
+        </div>
         <div class="prop-row"><span>VLM 모델</span><select id="vzVlmJobModel">${vlmModelOpts}</select></div>
+        <div class="prop-row"><span>CV 정밀 보정 (X,Y,θ)</span><select id="vzCvRefine"><option value="1" ${job.cv_refine !== false ? 'selected' : ''}>예 (권장)</option><option value="0" ${job.cv_refine === false ? 'selected' : ''}>아니오 (순수 VLM)</option></select></div>
         <div class="small muted" style="margin-top:4px;">검사 프롬프트 (PASS/FAIL + 위치)</div>
         <textarea id="vzVlmJobPrompt" class="vz-textarea" rows="3">${esc(job.prompt || '')}</textarea>`
       : isYolo
@@ -166,28 +199,75 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     const vlm = v.vlm || { online: false, host: 'http://127.0.0.1:11434', models: [], default_model: 'qwen3.5:9b' };
     const models = vlm.models?.length ? vlm.models : [vlm.default_model || 'qwen3.5:9b'];
     if (!st.vlmModel || !models.includes(st.vlmModel)) st.vlmModel = vlm.default_model || models[0];
+    const snap = getSnap();
+    const progRunning = snap?.program?.status === 'RUNNING';
+    const r = v.result && v.result.job === 'job_vlm' ? v.result : null;
     const chat = v.vlm_chat;
+    const targetCard = r
+      ? `<div class="vz-result">
+          <div class="vz-vlm-meta mono">
+            <span><b>${r.count === 0 ? 'NO PART' : (r.passed ? '✔ PASS' : '✖ FAIL')}</b> ${r.label ? `· ${esc(r.label)}` : ''} ${r.cv_refined ? '· CV정밀✔' : ''}</span>
+            <span>${r.vlm_elapsed_s ? `${r.vlm_elapsed_s}s` : ''}${r.vlm_prompt_tokens ? ` · ${r.vlm_prompt_tokens}→${r.vlm_eval_tokens}tok` : ''}</span>
+          </div>
+          <div class="vz-kv mono">
+            <span>pixel / θ</span><b>${r.u ?? '–'}, ${r.v ?? '–'} / ${r.angle ?? '–'}°</b>
+            <span>robot</span><b>${r.posx ? `X${r.x} Y${r.y} Z${r.z} R${r.roll}°` : '캘리브레이션 필요'}</b>
+          </div>
+          ${r.vlm_summary ? `<div class="small" style="margin-top:4px;">${esc(r.vlm_summary)}</div>` : ''}
+        </div>`
+      : '';
+    const placeOpts = [
+      ['right_zone', '오른쪽 구역 (X180, Y-100)'],
+      ['left_zone', '왼쪽 구역 (X180, Y+100)'],
+      ['front_zone', '앞쪽 구역 (X225, Y0)'],
+      ['P1_Home', '홈 위치 (P1_Home)'],
+    ].map(([val, lbl]) => `<option value="${val}" ${val === st.vlmPlace ? 'selected' : ''}>${lbl}</option>`).join('');
+    const chatTok = chat && (chat.prompt_tokens || chat.eval_tokens) ? ` · ${chat.prompt_tokens}→${chat.eval_tokens}tok` : '';
     const ansHtml = chat
-      ? `<div class="vz-vlm-meta mono"><span>${esc(chat.model)}</span><span>${chat.elapsed_s}s</span></div>
+      ? `<div class="vz-vlm-card-hdr"><span>💬 VLM 응답</span><span class="mono small muted">${esc(chat.model)} · ${chat.elapsed_s}s${chatTok}</span></div>
          <div class="vz-vlm-ans">${esc(chat.answer)}</div>`
-      : '<div class="muted small">현재 카메라 영상에 대해 질문을 입력하고 <b>▶ VLM 질문하기</b>를 눌러보세요.</div>';
-    return `<div class="vz-calstat ${vlm.online ? 'ok' : 'ng'}">${vlm.online ? `✔ Ollama 연결됨 (${esc(vlm.host)})` : `⚠ Ollama 오프라인 — 터미널에서 ~/.local/bin/ollama serve 실행`}</div>
-      <div class="row-gap">
-        <div class="prop-row flex-1" style="margin:0;"><span>모델</span>${sel('vzVlmModel', models, st.vlmModel)}</div>
+      : `<div class="vz-vlm-card-hdr"><span>💬 VLM 응답</span><span class="mono small muted">대기</span></div>
+         <div class="vz-vlm-ans muted">프리셋을 고른 뒤 <b>🎯 VLM+CV 정밀 검사</b> 또는 <b>💬 질문</b>을 눌러보세요.</div>`;
+    const presetBtns = VLM_PRESETS.map((p) =>
+      `<button type="button" class="btn-outline small ${st.vlmPreset === p.id ? 'active-btn' : ''}" data-vlmpreset="${p.id}">${p.label}</button>`
+    ).join('');
+    return `<div class="row-gap" style="align-items:center;">
+        <div class="vz-calstat flex-1 ${vlm.online ? 'ok' : 'ng'}">${vlm.online ? `✔ Ollama 연결됨 (${esc(vlm.host)})` : `⚠ Ollama 오프라인`}</div>
+        ${vlm.online ? '' : btn('vzVlmStartSrv', st.vlmStarting ? '⏳ 켜는 중...' : '▶ 서버 켜기', 'btn-primary small')}
+      </div>
+      <div class="vz-opts-bar">
+        ${sel('vzVlmModel', models, st.vlmModel)}
+        <select id="vzVlmTemp" title="Temperature">
+          <option value="0" ${st.vlmTemp === 0 ? 'selected' : ''}>온도 0.0</option>
+          <option value="0.2" ${st.vlmTemp === 0.2 ? 'selected' : ''}>온도 0.2</option>
+          <option value="0.5" ${st.vlmTemp === 0.5 ? 'selected' : ''}>온도 0.5</option>
+        </select>
+        <select id="vzVlmSize" title="입력 해상도">
+          <option value="640" ${st.vlmMaxSide === 640 ? 'selected' : ''}>640px</option>
+          <option value="960" ${st.vlmMaxSide === 960 ? 'selected' : ''}>960px</option>
+        </select>
+        <label><input id="vzVlmObb" type="checkbox" ${st.vlmCvObb ? 'checked' : ''} /> CV OBB</label>
         ${btn('vzVlmRefresh', '↺', 'btn-outline small')}
       </div>
-      <div class="vz-chips">
-        <button type="button" class="btn-outline small" data-vlmpreset="작업대 위에 있는 부품들의 색상, 위치, 상태를 간단히 설명해줘.">장면 설명</button>
-        <button type="button" class="btn-outline small" data-vlmpreset="작업대 위 부품 중 구멍이나 파손 같은 결함이 있는 부품이 있는지 찾아줘.">결함 찾기</button>
-        <button type="button" class="btn-outline small" data-vlmpreset="로봇이 먼저 집어야 할 양품 부품의 위치와 이유를 한 줄로 알려줘.">파지 추천</button>
-      </div>
-      <textarea id="vzVlmPrompt" class="vz-textarea" rows="3" placeholder="현재 카메라 화면에 대해 질문하세요...">${esc(st.vlmPrompt)}</textarea>
+      <div class="vz-chips">${presetBtns}</div>
+      <textarea id="vzVlmPrompt" class="vz-textarea" rows="3" placeholder="현재 카메라 화면에 대해 질문하거나 검사 조건을 입력하세요...">${esc(st.vlmPrompt)}</textarea>
       <div class="row-gap">
-        ${btn('vzVlmAsk', st.vlmBusy ? '⏳ 추론 중...' : '▶ VLM 질문하기', 'btn-primary flex-1')}
-        ${btn('vzVlmInspect', st.inspectBusy ? '⏳ 검사 중...' : '🎯 VLM 검사', 'btn-outline')}
+        ${btn('vzVlmInspect', st.inspectBusy ? '⏳ 정밀 검사 중...' : '🎯 VLM+CV 정밀 검사', 'btn-primary flex-1')}
+        ${btn('vzVlmAsk', st.vlmBusy ? '⏳...' : '💬 질문', 'btn-outline')}
       </div>
-      <div class="vz-params">${ansHtml}</div>
-      <div class="muted small">💡 <b>🎯 VLM 검사</b>는 <code>job_vlm</code>으로 PASS/FAIL·좌표를 추출해 화면에 오버레이하고, 티칭펜던트 프로그램(<code>VISION job_vlm</code>)에서도 그대로 사용할 수 있습니다.</div>`;
+      ${targetCard}
+      <div class="vz-params">
+        <div class="row-gap" style="justify-content:space-between;margin-bottom:6px;">
+          <strong class="small">🤖 원클릭 VLM Pick &amp; Place</strong>
+          <span class="mono small ${progRunning ? 'ok' : 'muted'}">${progRunning ? '로봇 실행 중' : '대기'}</span>
+        </div>
+        <div class="prop-row"><span>놓을 위치</span><select id="vzVlmPlace">${placeOpts}</select></div>
+        <div class="row-gap" style="margin-top:6px;">
+          ${btn('vzVlmPickRun', st.pickBusy ? '⏳ 준비 중...' : (r?.passed && r?.posx ? '🤖 이 물체 파지 실행' : '🤖 검사 후 바로 파지'), 'btn-primary small flex-1')}
+          ${btn('vzVlmPickStop', '■ 정지', 'btn-outline small danger')}
+        </div>
+      </div>
+      <div class="vz-vlm-card">${ansHtml}</div>`;
   }
 
   function calibPane(v) {
@@ -263,7 +343,7 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     const activeId = document.activeElement?.id;
     if (activeId === 'vzVlmPrompt' || activeId === 'vzVlmJobPrompt') return;
     const v = snap.vision;
-    const key = JSON.stringify([v, snap.policy, st.sub, st.job, st.polModel, st.polCkpt, st.vlmModel, st.vlmBusy, st.inspectBusy, st.pickRow, st.moveId, st.draft]);
+    const key = JSON.stringify([v, snap.policy, snap.program?.status, st.sub, st.job, st.polModel, st.polCkpt, st.vlmModel, st.vlmPreset, st.vlmTemp, st.vlmMaxSide, st.vlmCvObb, st.vlmPlace, st.vlmBusy, st.vlmStarting, st.inspectBusy, st.pickBusy, st.pickRow, st.moveId, st.draft]);
     if (key === lastKey) return;
     lastKey = key;
     if (!v.jobs[st.job]) st.job = Object.keys(v.jobs)[0];
@@ -296,11 +376,23 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
     });
     $('#vzVlmJobModel')?.addEventListener('change', (e) => saveJob({ vlm_model: e.target.value }));
     $('#vzVlmJobPrompt')?.addEventListener('change', (e) => saveJob({ prompt: e.target.value }));
+    $('#vzCvRefine')?.addEventListener('change', (e) => saveJob({ cv_refine: e.target.value === '1' }));
     $('#vzVlmModel')?.addEventListener('change', (e) => { st.vlmModel = e.target.value; lastKey = ''; render(); });
+    $('#vzVlmTemp')?.addEventListener('change', (e) => { st.vlmTemp = Number(e.target.value); lastKey = ''; render(); });
+    $('#vzVlmSize')?.addEventListener('change', (e) => { st.vlmMaxSide = Number(e.target.value); lastKey = ''; render(); });
+    $('#vzVlmObb')?.addEventListener('change', (e) => { st.vlmCvObb = e.target.checked; lastKey = ''; render(); });
+    $('#vzVlmPlace')?.addEventListener('change', (e) => { st.vlmPlace = e.target.value; lastKey = ''; render(); });
     $('#vzVlmPrompt')?.addEventListener('input', (e) => { st.vlmPrompt = e.target.value; });
     $('#vzVlmRefresh')?.addEventListener('click', () => call('vlm_refresh'));
+    $('#vzVlmStartSrv')?.addEventListener('click', async () => {
+      if (st.vlmStarting) return;
+      st.vlmStarting = true; lastKey = ''; render();
+      try { await call('vlm_start_server'); }
+      finally { st.vlmStarting = false; lastKey = ''; render(); }
+    });
     document.querySelectorAll('[data-vlmpreset]').forEach((b) => b.addEventListener('click', () => {
-      st.vlmPrompt = b.dataset.vlmpreset; lastKey = ''; render();
+      const p = VLM_PRESETS.find((x) => x.id === b.dataset.vlmpreset);
+      if (p) { st.vlmPreset = p.id; st.vlmPrompt = p.prompt; lastKey = ''; render(); }
     }));
     $('#vzVlmAsk')?.addEventListener('click', async () => {
       if (st.vlmBusy) return;
@@ -308,16 +400,37 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
       if (!prompt) { showToast('프롬프트를 입력하세요.'); return; }
       st.vlmPrompt = prompt;
       st.vlmBusy = true; lastKey = ''; render();
-      try { await call('vlm_ask', { prompt, model: st.vlmModel }); }
+      try { await call('vlm_ask', { prompt, model: st.vlmModel, temperature: st.vlmTemp, max_side: st.vlmMaxSide }); }
       finally { st.vlmBusy = false; lastKey = ''; render(); }
     });
     $('#vzVlmInspect')?.addEventListener('click', async () => {
       if (st.inspectBusy) return;
+      const prompt = ($('#vzVlmPrompt')?.value ?? st.vlmPrompt).trim();
+      st.vlmPrompt = prompt;
       st.job = 'job_vlm';
       st.inspectBusy = true; lastKey = ''; render();
-      try { await call('inspect', { job: 'job_vlm' }); }
-      finally { st.inspectBusy = false; lastKey = ''; render(); }
+      try {
+        await call('save_job', {
+          name: 'job_vlm',
+          job: { ...(v.jobs.job_vlm || {}), detector: 'vlm', vlm_model: st.vlmModel, prompt, cv_refine: st.vlmCvObb, temperature: st.vlmTemp, max_side: st.vlmMaxSide },
+        }, true);
+        await call('inspect', { job: 'job_vlm' });
+      } finally { st.inspectBusy = false; lastKey = ''; render(); }
     });
+    $('#vzVlmPickRun')?.addEventListener('click', async () => {
+      if (st.pickBusy) return;
+      const prompt = ($('#vzVlmPrompt')?.value ?? st.vlmPrompt).trim();
+      st.vlmPrompt = prompt;
+      const hasReady = v.result && v.result.job === 'job_vlm' && v.result.passed && v.result.posx;
+      st.pickBusy = true; lastKey = ''; render();
+      try {
+        await call('vlm_pick_place', {
+          prompt, model: st.vlmModel, place: st.vlmPlace, use_last: Boolean(hasReady),
+          cv_refine: st.vlmCvObb, temperature: st.vlmTemp, max_side: st.vlmMaxSide,
+        });
+      } finally { st.pickBusy = false; lastKey = ''; render(); }
+    });
+    $('#vzVlmPickStop')?.addEventListener('click', () => call('vlm_stop'));
     $('#vzCapGood')?.addEventListener('click', () => call('capture_dataset', { tag: 'good' }));
     $('#vzCapFail')?.addEventListener('click', () => call('capture_dataset', { tag: 'defect' }));
     $('#vzPolModel')?.addEventListener('change', (e) => {
@@ -409,6 +522,18 @@ export function createVision({ api, numpad, showToast, getSnap, isActive }) {
       await call('virtual', { op: 'move', id, u, v: vv }, true);
     }
   });
+
+  // Sync mini 3D simulator width to exact camera stage width
+  const stageEl = $('#vzStage');
+  const sim3dEl = document.querySelector('.vz-sim3d');
+  if (stageEl && sim3dEl && typeof ResizeObserver !== 'undefined') {
+    const syncSimWidth = () => {
+      const w = Math.round(stageEl.getBoundingClientRect().width);
+      if (w > 120) sim3dEl.style.width = `${w}px`;
+    };
+    new ResizeObserver(syncSimWidth).observe(stageEl);
+    window.addEventListener('resize', syncSimWidth);
+  }
 
   return { render };
 }

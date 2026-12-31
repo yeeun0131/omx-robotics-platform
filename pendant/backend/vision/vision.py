@@ -156,6 +156,112 @@ def detect_objects(img: Image.Image, job: Dict[str, Any], scale: int = 4) -> Lis
     return objs
 
 
+def refine_vlm_object(img: Image.Image, obj: Dict[str, Any], pad_px: int = 12) -> Dict[str, Any]:
+    """Refine a VLM bounding box using CV moments inside the ROI for accurate (u, v, angle_deg).
+
+    1. First tries HSV foreground segmentation (`detect_objects` at scale=2) inside the padded ROI.
+    2. Falls back to ROI-border color contrast segmentation for low-saturation/dark/white objects.
+    If no reliable blob is found, returns the original VLM object untouched (`cv_refined=False`).
+    """
+    bbox = obj.get("bbox")
+    if not bbox or len(bbox) != 4:
+        obj["cv_refined"] = False
+        return obj
+    W, H = img.size
+    x1, y1, x2, y2 = [float(v) for v in bbox]
+    bw, bh = max(1.0, x2 - x1), max(1.0, y2 - y1)
+    vlm_area = bw * bh
+    rx0 = max(0, int(x1 - pad_px))
+    ry0 = max(0, int(y1 - pad_px))
+    rx1 = min(W, int(x2 + pad_px))
+    ry1 = min(H, int(y2 + pad_px))
+    if rx1 - rx0 < 8 or ry1 - ry0 < 8:
+        obj["cv_refined"] = False
+        return obj
+
+    roi_area = float((rx1 - rx0) * (ry1 - ry0))
+    cx0, cy0 = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    roi_job = {"color": "any", "roi": [rx0, ry0, rx1, ry1], "area_min": max(64.0, vlm_area * 0.12)}
+    cands = detect_objects(img, roi_job, scale=2)
+
+    # Fallback: border-contrast segmentation for white/dark/metallic parts
+    if not cands:
+        scale = 2
+        crop = img.crop((rx0, ry0, rx1, ry1)).convert("RGB")
+        cw, ch = max(6, crop.width // scale), max(6, crop.height // scale)
+        small = crop.resize((cw, ch), Image.BILINEAR)
+        px = list(small.getdata())
+        border: List[Tuple[int, int, int]] = []
+        for x in range(cw):
+            border.append(px[x])
+            border.append(px[(ch - 1) * cw + x])
+        for y in range(1, ch - 1):
+            border.append(px[y * cw])
+            border.append(px[y * cw + (cw - 1)])
+        if border:
+            br = sorted(p[0] for p in border)[len(border) // 2]
+            bg = sorted(p[1] for p in border)[len(border) // 2]
+            bb = sorted(p[2] for p in border)[len(border) // 2]
+            mask = bytearray(cw * ch)
+            for i, (r, g, b) in enumerate(px):
+                if abs(r - br) + abs(g - bg) + abs(b - bb) > 65:
+                    mask[i] = 1
+            s2 = float(scale * scale)
+            min_n = max(6.0, vlm_area * 0.12 / s2)
+            for start in range(cw * ch):
+                if mask[start] != 1:
+                    continue
+                stack = [start]
+                mask[start] = 2
+                pts: List[int] = []
+                while stack:
+                    p = stack.pop()
+                    pts.append(p)
+                    x, y = p % cw, p // cw
+                    for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                        if 0 <= nx < cw and 0 <= ny < ch:
+                            q = ny * cw + nx
+                            if mask[q] == 1:
+                                mask[q] = 2
+                                stack.append(q)
+                n = len(pts)
+                if n < min_n:
+                    continue
+                sx = sum(p % cw for p in pts) / n + 0.5
+                sy = sum(p // cw for p in pts) / n + 0.5
+                mxx = sum((p % cw + 0.5 - sx) ** 2 for p in pts) / n
+                myy = sum((p // cw + 0.5 - sy) ** 2 for p in pts) / n
+                mxy = sum((p % cw + 0.5 - sx) * (p // cw + 0.5 - sy) for p in pts) / n
+                tmp = math.sqrt(((mxx - myy) / 2.0) ** 2 + mxy ** 2)
+                l1, l2 = (mxx + myy) / 2.0 + tmp, max((mxx + myy) / 2.0 - tmp, 1e-6)
+                theta = 0.5 * math.degrees(math.atan2(2.0 * mxy, mxx - myy))
+                major, minor = math.sqrt(12.0 * l1) * scale, math.sqrt(12.0 * l2) * scale
+                area = n * s2
+                cands.append({
+                    "u": round(rx0 + sx * scale, 1), "v": round(ry0 + sy * scale, 1),
+                    "angle_deg": round(theta, 1), "area": int(area),
+                    "major_px": round(major, 1), "minor_px": round(minor, 1),
+                    "fill": round(min(1.5, area / max(major * minor, 1.0)), 3),
+                })
+
+    # Filter out blobs that swallow the whole ROI or are tiny noise, then pick closest to VLM center
+    valid = [c for c in cands if vlm_area * 0.12 <= c["area"] <= roi_area * 0.92]
+    if not valid:
+        obj["cv_refined"] = False
+        return obj
+    best = min(valid, key=lambda c: math.hypot(c["u"] - cx0, c["v"] - cy0))
+    obj["vlm_bbox"] = list(bbox)
+    obj["u"] = best["u"]
+    obj["v"] = best["v"]
+    obj["angle_deg"] = best["angle_deg"]
+    obj["major_px"] = best["major_px"]
+    obj["minor_px"] = best["minor_px"]
+    obj["area"] = best["area"]
+    obj["fill"] = best["fill"]
+    obj["cv_refined"] = True
+    return obj
+
+
 def judge(obj: Dict[str, Any], job: Dict[str, Any]) -> Tuple[bool, List[str]]:
     reasons: List[str] = []
     a = obj["area"]
@@ -187,7 +293,8 @@ DEFAULT_VISION: Dict[str, Any] = {
         "job_yolo": {"detector": "yolo", "model": "", "conf": 0.45, "pass_classes": "good", "fail_classes": "defect",
                      "select": "largest", "grasp_z_mm": 0.0, "approach_mm": 40.0, "grip_across": True},
         "job_vlm": {"detector": "vlm", "vlm_model": DEFAULT_VLM_MODEL,
-                    "prompt": "작업대 위 부품을 찾고 결함(구멍/파손)이 없으면 PASS, 결함이 있으면 FAIL로 판정해줘.",
+                    "prompt": "로봇 그리퍼로 안전하게 집을 수 있는 가장 적합한 정상 물체 1개를 찾고 PASS로 판정해줘.",
+                    "cv_refine": True, "temperature": 0.0, "max_side": 640,
                     "select": "largest", "grasp_z_mm": 0.0, "approach_mm": 40.0, "grip_across": True},
     },
 }
@@ -423,9 +530,14 @@ class VisionManager:
                     img,
                     prompt=str(job.get("prompt", "")),
                     model=str(job.get("vlm_model", DEFAULT_VLM_MODEL)),
+                    temperature=float(job.get("temperature", 0.0)),
+                    max_side=int(job.get("max_side", 640)),
                 )
             except Exception as exc:  # noqa: BLE001
                 return False, f"VLM 추론 실패: {exc}", None
+            if job.get("cv_refine", True):
+                for o in objs:
+                    refine_vlm_object(img, o)
         elif det_mode == "yolo":
             model_name = str(job.get("model", "")).strip()
             if not model_name:
@@ -463,12 +575,15 @@ class VisionManager:
             res["vlm_summary"] = vlm_meta.get("summary", "")
             res["vlm_model"] = vlm_meta.get("model", "")
             res["vlm_elapsed_s"] = vlm_meta.get("elapsed_s", 0.0)
+            res["vlm_prompt_tokens"] = vlm_meta.get("prompt_tokens", 0)
+            res["vlm_eval_tokens"] = vlm_meta.get("eval_tokens", 0)
         if objs:
             sel = objs[0]
             res.update(
                 passed=bool(sel["pass"]), reasons=list(sel["reasons"]),
                 u=sel["u"], v=sel["v"], angle=sel["angle_deg"],
                 label=sel.get("label"), conf=sel.get("conf"),
+                cv_refined=bool(sel.get("cv_refined", False)),
             )
             rp = self.pixel_to_robot(sel["u"], sel["v"], sel["angle_deg"], job)
             if rp:
@@ -485,13 +600,13 @@ class VisionManager:
         self._notify()
         return True, "PASS" if res["passed"] else "FAIL", res
 
-    def vlm_ask(self, prompt: str, model: str = "") -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    def vlm_ask(self, prompt: str, model: str = "", temperature: float = 0.0, max_side: int = 640) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
         """Ask the local Ollama VLM a free-form question about the current camera frame."""
         img = self.get_frame()
         if img is None:
             return False, f"카메라 프레임 없음 ({self.cam_error or self._source()})", None
         try:
-            ans = self.vlm.ask(img, prompt=prompt, model=model)
+            ans = self.vlm.ask(img, prompt=prompt, model=model, temperature=temperature, max_side=max_side)
         except Exception as exc:  # noqa: BLE001
             return False, f"VLM 질의 실패: {exc}", None
         with self._lock:
@@ -509,11 +624,13 @@ class VisionManager:
         for k in ("detector", "color", "select", "model", "pass_classes", "fail_classes", "vlm_model", "prompt"):
             if k in job:
                 merged[k] = str(job[k])
-        for k in ("area_min", "area_max", "min_fill", "conf", "grasp_z_mm", "approach_mm"):
+        for k in ("area_min", "area_max", "min_fill", "conf", "grasp_z_mm", "approach_mm", "temperature", "max_side"):
             if k in job:
                 merged[k] = float(job[k])
         if "grip_across" in job:
             merged["grip_across"] = bool(job["grip_across"])
+        if "cv_refine" in job:
+            merged["cv_refine"] = bool(job["cv_refine"])
         if merged.get("detector", "color") == "color" and merged.get("color", "any") not in COLORS:
             return False, f"color는 {COLORS}"
         with self._lock:
