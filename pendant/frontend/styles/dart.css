@@ -309,9 +309,9 @@ html, body {
 .field-brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
-  padding: 3px 10px 3px 4px;
+  padding: 2px 10px 2px 4px;
   border-radius: var(--r-pill);
   background: var(--chrome-pill-bg);
   border: 1px solid var(--chrome-border);
@@ -320,16 +320,16 @@ html, body {
 }
 .field-brand:hover { border-color: var(--accent-border); }
 .brand-ox {
-  width: 30px; height: 30px; border-radius: var(--r-pill);
+  width: 28px; height: 28px; border-radius: var(--r-pill);
   background: var(--accent); color: #fff;
   display: inline-flex; align-items: center; justify-content: center;
-  font-weight: 900; font-size: 12px; letter-spacing: -0.02em; flex-shrink: 0;
+  font-weight: 900; font-size: 11.5px; letter-spacing: -0.02em; flex-shrink: 0;
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent);
 }
-.brand-txt { display: flex; flex-direction: column; gap: 1px; line-height: 1.1; min-width: 0; }
-.brand-title { font-size: 13px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+.brand-txt { display: flex; flex-direction: column; gap: 1px; line-height: 1.18; min-width: 0; }
+.brand-title { font-size: 12.5px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
 .brand-sub { display: flex; align-items: center; gap: 6px; }
-.brand-sub .fsm-pill { padding: 1px 7px; font-size: 10px; }
+.brand-sub .fsm-pill { padding: 0 6px; font-size: 9.5px; line-height: 1.45; }
 .brand-sub .status-text {
   font-size: 11px; color: var(--chrome-muted);
   max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1213,28 +1213,48 @@ html[data-layout="top-tabs"] .pill-nav-track {
 }
 .placeholder-panel p { max-width: 520px; line-height: 1.6; font-size: 13px; color: var(--text-muted); }
 
-.vz-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 10px; height: 100%; min-height: 0; padding: 10px; }
-.vz-cam, .vz-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; overflow: hidden; }
-.vz-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; flex-shrink: 0; }
+.vz-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 25vw, 450px);
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 10px 14px;
+}
+.vz-cam {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.vz-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; overflow: hidden; }
+.vz-bar { grid-column: 1 / -1; grid-row: 1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .vz-bar select {
   max-width: 48%; padding: 6px 8px; border-radius: var(--r-md);
   border: 1px solid var(--border); background: var(--surface-strong);
   color: var(--text); font-family: var(--font-sans); font-size: 12px; font-weight: 600;
 }
 .vz-stage {
-  position: relative; background: #111; border-radius: var(--r-md); overflow: hidden;
-  aspect-ratio: 4 / 3; height: 62%; min-height: 240px; max-width: 100%;
-  align-self: center; cursor: crosshair; flex: 0 0 auto; border: 1px solid var(--border);
+  grid-column: 1; grid-row: 2;
+  position: relative; background: #111; border-radius: 10px; overflow: hidden;
+  aspect-ratio: 4 / 3; width: 100%; height: auto; max-width: 100%; max-height: 100%;
+  align-self: center; justify-self: center; cursor: crosshair;
+  border: 1px solid var(--border); box-shadow: var(--shadow-sm);
 }
 .vz-stage img, .vz-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .vz-stage img { object-fit: fill; }
 .vz-nocam { position: absolute; inset: 0; display: grid; place-items: center; color: #fca5a5; background: rgba(0,0,0,.6); font-weight: 700; }
-.vz-hint { background: #fef3c7; color: #92400e; border-radius: var(--r-sm); padding: 5px 8px; font-size: 12px; font-weight: 700; }
+.vz-hint { grid-column: 1; grid-row: 3; background: #fef3c7; color: #92400e; border-radius: var(--r-sm); padding: 5px 8px; font-size: 12px; font-weight: 700; }
 
-/* Live 3D Simulator below Vision Camera (preserved from 2edb1ed, frosted light harmony) */
+/* Live 3D Simulator beside Vision Camera (full height in wide view) */
 .vz-sim3d {
-  display: flex; flex-direction: column; flex: 1 1 0; min-height: 140px;
-  width: 100%; max-width: 100%; align-self: center;
+  grid-column: 2; grid-row: 2 / 4;
+  display: flex; flex-direction: column; min-height: 180px;
+  width: 100% !important; height: 100%;
   border-radius: 10px; overflow: hidden;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -1734,6 +1754,12 @@ html[data-vendor="rainbow"][data-layout="field-tablet"] .mod-tab.active {
   .launcher-grid { grid-template-columns: repeat(2, 1fr); }
   .direct-fields { grid-template-columns: repeat(3, 1fr); }
   .home-3d-slot { height: 280px; }
+}
+
+@media (max-width: 1200px) {
+  .vz-cam { display: flex; flex-direction: column; gap: 8px; }
+  .vz-stage { height: 56%; width: auto; max-width: 100%; }
+  .vz-sim3d { flex: 1 1 0; height: auto; }
 }
 
 @media (max-width: 900px) {
