@@ -33,7 +33,7 @@ const TERMINAL_HTML = `
     <header><h2 class="h-safe">모터 PID 버전 전환</h2><small id="t-pid-badge">확인 중</small></header>
     <div class="btn-grid-2">
       <button type="button" data-quick="pid_stock" id="btn-pid-stock">초기 순정 PID<br><small>P1000 · I1000 · D1200</small></button>
-      <button type="button" data-quick="pid_tuned" id="btn-pid-tuned">흔들림 개선 PID<br><small>P950 · I300 · D500</small></button>
+      <button type="button" data-quick="pid_tuned" id="btn-pid-tuned">흔들림 개선 PID<br><small>P950 · I220 · D420</small></button>
     </div>
   </section>
 

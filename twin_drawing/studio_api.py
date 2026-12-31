@@ -420,7 +420,7 @@ class StudioController:
             out = res.stdout or ""
             if ">1000<" in out:
                 return "stock"
-            if ">300<" in out or ">80<" in out:
+            if ">220<" in out or ">300<" in out or ">80<" in out:
                 return "tuned"
         except Exception:
             pass
