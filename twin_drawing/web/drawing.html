@@ -43,14 +43,14 @@
 
   <div class="panel-scroll">
     <div id="drawing-pane">
-      <section class="studio-sec" style="border-top:0;padding-top:4px;">
+      <section class="studio-sec studio-sec-first">
         <header><h2 class="h-amber">OMX-L 리더 3D 드로잉</h2><small>집게 닫기=그리기</small></header>
-        <div class="chk-row" style="margin-bottom:4px;">
+        <div class="chk-row chk-tight">
           <label><input type="checkbox" id="d-leader-mode"> OMX-L 리더로 화면 팔로워 조종·그리기</label>
         </div>
-        <p id="d-leader-state" class="safe-badge" style="margin-bottom:6px;color:var(--muted);">꺼짐 (켜면 OMX-L 움직임이 3D 화면에 바로 그려집니다)</p>
+        <p id="d-leader-state" class="safe-badge leader-state">꺼짐 (켜면 OMX-L 움직임이 3D 화면에 바로 그려집니다)</p>
         <div class="srow"><label for="d-grip-thresh">닫힘 기준</label><input id="d-grip-thresh" type="range" min="5" max="45" step="1" value="20"><output id="out-grip-thresh">20°</output></div>
-        <div class="chk-row" style="margin-bottom:0;">
+        <div class="chk-row chk-flush">
           <label><input type="checkbox" id="d-grip-invert"> 집게 열림/닫힘 방향 반전</label>
         </div>
       </section>
@@ -99,8 +99,8 @@
         <div class="srow"><label for="d-pts">점 개수</label><input id="d-pts" type="range" min="30" max="300" step="10" value="100"><output id="out-pts">100</output></div>
         <div class="srow"><label for="d-sides">다각형 변</label><input id="d-sides" type="range" min="3" max="12" step="1" value="5"><output id="out-sides">5</output></div>
         <div class="srow"><label for="d-speed">펜 속도</label><input id="d-speed" type="range" min="15" max="120" step="5" value="45"><output id="out-speed">45mm/s</output></div>
-        <button type="button" id="d-send-shape" class="btn-accent full" style="margin-top:8px;">▶ 선택 도형 그리기 (안전 검증 → ROS 전송)</button>
-        <div class="btn-grid-2" style="margin-top:6px;">
+        <button type="button" id="d-send-shape" class="btn-accent full mt-2">▶ 선택 도형 그리기 (안전 검증 → ROS 전송)</button>
+        <div class="btn-grid-2 mt-sm">
           <button type="button" id="d-go-origin">⌖ 원점 이동 (0°)</button>
           <button type="button" id="d-go-home">⌂ 드로잉 홈</button>
         </div>
@@ -115,7 +115,7 @@
         <div class="srow"><label for="ex-cy">구역 중심 Y</label><input id="ex-cy" type="range" min="-130" max="130" step="2" value="0"><output id="out-ex-cy">0.000</output></div>
         <div class="srow"><label for="ex-wx">세로 폭(X)</label><input id="ex-wx" type="range" min="10" max="150" step="2" value="36"><output id="out-ex-wx">0.036</output></div>
         <div class="srow"><label for="ex-wy">가로 폭(Y)</label><input id="ex-wy" type="range" min="10" max="240" step="2" value="100"><output id="out-ex-wy">0.100</output></div>
-        <div class="btn-grid-2" style="margin-top:6px;">
+        <div class="btn-grid-2 mt-sm">
           <button type="button" id="ex-drag-mode">▭ 드래그로 구역 추가</button>
           <button type="button" id="ex-clear-extra">추가 구역 지우기</button>
         </div>
@@ -124,14 +124,14 @@
       <section class="studio-sec">
         <header><h2 class="h-safe">펜 색상 · 두께</h2><small>Three.js + RViz</small></header>
         <div class="swatch-row">
-          <button type="button" class="swatch active" data-color="cyan" style="background:#35e0ff" title="Cyan"></button>
-          <button type="button" class="swatch" data-color="red" style="background:#ff4f4f" title="Red"></button>
-          <button type="button" class="swatch" data-color="green" style="background:#33d977" title="Green"></button>
-          <button type="button" class="swatch" data-color="yellow" style="background:#ffe126" title="Yellow"></button>
-          <button type="button" class="swatch" data-color="magenta" style="background:#ff4fa3" title="Magenta"></button>
-          <button type="button" data-color="orange" class="swatch" style="background:#ff942e" title="Orange"></button>
+          <button type="button" class="swatch active" data-color="cyan" title="Cyan"></button>
+          <button type="button" class="swatch" data-color="red" title="Red"></button>
+          <button type="button" class="swatch" data-color="green" title="Green"></button>
+          <button type="button" class="swatch" data-color="yellow" title="Yellow"></button>
+          <button type="button" class="swatch" data-color="magenta" title="Magenta"></button>
+          <button type="button" data-color="orange" class="swatch" title="Orange"></button>
         </div>
-        <div class="srow" style="margin-bottom:6px;">
+        <div class="srow mb-sm">
           <label for="d-width">펜 두께</label>
           <input id="d-width" type="range" min="1.0" max="8.0" step="0.5" value="2.5">
           <output id="out-width">2.5mm</output>
