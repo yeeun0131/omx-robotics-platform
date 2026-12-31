@@ -18,8 +18,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Exports the full C² continuous spline + gravity droop compensation trajectory at 50 ms steps
-/// to a local file so `omx_rt_bridge_node.py` can send it in ONE unbroken JointTrajectory
-/// (zero mid-flight preemption ripple!).
+/// to a local file (`t q0..q4 qd0..qd4`) so `omx_rt_bridge_node.py` can send it in ONE unbroken
+/// JointTrajectory (zero mid-flight preemption ripple!).
+/// Starts at `k=0` (`t=0`) with smooth gravity ramp-in to avoid initial step shock, and forces
+/// zero terminal velocity (`qd = 0.0`) as required by ROS 2 Jazzy `JointTrajectoryController`.
 fn export_full_trajectory(
     traj: &ContinuousTrajectory,
     ctrl_cfg: &MpcPidConfig,
@@ -28,22 +30,36 @@ fn export_full_trajectory(
     let mut f = File::create(path).map_err(|e| format!("create {} failed: {}", path, e))?;
     let total = traj.total_duration().max(0.1);
     let step = 0.050_f64; // 20 pts/sec smooth cubic spline knots
-    let n = (total / step).ceil() as usize;
+    let ramp_dur = 0.25_f64; // smoothstep gravity ramp-in duration (s)
+
+    // Build strictly increasing timestamps ending at `total` (avoids duplicate {:.4} knots)
+    let mut times: Vec<f64> = Vec::new();
+    let mut t_cur = 0.0_f64;
+    while t_cur + 1e-3 < total {
+        times.push(t_cur);
+        t_cur += step;
+    }
+    times.push(total);
+
+    let last_idx = times.len() - 1;
     let mut count = 0usize;
-    for k in 1..=n {
-        let t = (k as f64 * step).min(total);
+    for (idx, &t) in times.iter().enumerate() {
         let s = traj.eval(t);
         let mut q = s.q;
         if ctrl_cfg.enable_gravity_comp {
+            let u = (t / ramp_dur).clamp(0.0, 1.0);
+            let ramp = u * u * (3.0 - 2.0 * u);
             let (_, dq_g) = compute_position_offset(&q, &ctrl_cfg.gravity_cfg);
             for j in 0..DOF {
-                q[j] = (q[j] + dq_g[j]).clamp(JOINT_MIN[j], JOINT_MAX[j]);
+                q[j] = (q[j] + dq_g[j] * ramp).clamp(JOINT_MIN[j], JOINT_MAX[j]);
             }
         }
+        // Start and terminal points must have zero velocity (Jazzy rejects non-zero terminal vel)
+        let qd = if idx == 0 || idx == last_idx { [0.0; DOF] } else { s.qd };
         writeln!(
             f,
-            "{:.4} {:.6} {:.6} {:.6} {:.6} {:.6}",
-            t, q[0], q[1], q[2], q[3], q[4]
+            "{:.4} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}",
+            t, q[0], q[1], q[2], q[3], q[4], qd[0], qd[1], qd[2], qd[3], qd[4]
         )
         .map_err(|e| format!("write failed: {}", e))?;
         count += 1;
@@ -392,6 +408,59 @@ pub fn run_daemon(dcfg: DaemonConfig) -> Result<(), String> {
                 vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6], vals[7], phase.as_str()
             );
             let _ = sock.send_to(gmsg.as_bytes(), &tx_addr);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn export_full_trajectory_starts_at_zero_and_has_zero_terminal_velocity() {
+        let traj_cfg = TrajectoryConfig::default();
+        let home_q = [0.0, -0.45, 0.35, 1.40, 0.0];
+        let strokes = vec![vec![[0.14, -0.02, 0.025], [0.16, 0.02, 0.025]]];
+        let traj = ContinuousTrajectory::from_strokes(home_q, &strokes, &traj_cfg)
+            .expect("valid test stroke trajectory");
+        let mut cfg = MpcPidConfig::default();
+        cfg.enable_gravity_comp = true;
+
+        let path = "/tmp/test_omx_rt_fulltraj_unit.txt";
+        let count = export_full_trajectory(&traj, &cfg, path).expect("export succeeds");
+        assert!(count >= 3, "expected at least 3 trajectory knots");
+
+        let content = fs::read_to_string(path).expect("read exported file");
+        let _ = fs::remove_file(path);
+        let lines: Vec<&str> = content.lines().collect();
+        assert_eq!(lines.len(), count);
+
+        // First knot: t == 0.0, zero velocity, zero gravity offset ramp
+        let first: Vec<f64> = lines[0]
+            .split_whitespace()
+            .map(|s| s.parse::<f64>().unwrap())
+            .collect();
+        assert_eq!(first.len(), 11);
+        assert!(first[0].abs() < 1e-6, "first knot must start at t=0");
+        let s0 = traj.eval(0.0);
+        for j in 0..DOF {
+            assert!(
+                (first[1 + j] - s0.q[j]).abs() < 1e-5,
+                "t=0 must have zero gravity ramp-in step on joint {}",
+                j
+            );
+            assert!(first[6 + j].abs() < 1e-9, "t=0 velocity must be 0");
+        }
+
+        // Terminal knot: strictly zero velocity for ROS 2 Jazzy compatibility
+        let last: Vec<f64> = lines[lines.len() - 1]
+            .split_whitespace()
+            .map(|s| s.parse::<f64>().unwrap())
+            .collect();
+        assert_eq!(last.len(), 11);
+        for j in 0..DOF {
+            assert!(last[6 + j].abs() < 1e-9, "terminal velocity must be 0");
         }
     }
 }

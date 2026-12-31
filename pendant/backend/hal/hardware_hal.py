@@ -78,25 +78,56 @@ class PendantBridge(Node):
         sec = int(dur)
         nsec = int((dur - sec) * 1_000_000_000)
 
+        # Target topic selection ("auto" | "leader" | "arm" | "both") to avoid duplicate preemption
+        traj_target = os.environ.get('OMX_TRAJ_TARGET', 'auto').strip().lower()
+        if traj_target == 'leader':
+            pub_arm, pub_leader = False, True
+        elif traj_target == 'arm':
+            pub_arm, pub_leader = True, False
+        elif traj_target == 'both':
+            pub_arm, pub_leader = True, True
+        else:
+            leader_subs = self.leader_pub.get_subscription_count()
+            arm_subs = self.arm_pub.get_subscription_count()
+            if leader_subs > 0 and arm_subs == 0:
+                pub_arm, pub_leader = False, True
+            elif arm_subs > 0 and leader_subs == 0:
+                pub_arm, pub_leader = True, False
+            elif leader_subs > 0:
+                pub_arm, pub_leader = False, True
+            else:
+                pub_arm, pub_leader = True, True
+
         # Combined 6-joint trajectory for omx_f_follower_ai (/leader/joint_trajectory)
-        names = []
-        pos = []
-        if q_deg and len(q_deg) == 5:
-            names.extend(ARM)
-            pos.extend(math.radians(float(v)) for v in q_deg)
-        if grip_deg is not None:
-            names.append(GRIP)
-            pos.append(math.radians(float(grip_deg)))
-        if names:
-            lmsg = JointTrajectory()
-            lmsg.joint_names = names
-            lpt = JointTrajectoryPoint()
-            lpt.positions = pos
-            lpt.time_from_start.sec = sec
-            lpt.time_from_start.nanosec = max(50_000_000, nsec) if sec == 0 else nsec
-            lmsg.points.append(lpt)
-            self.leader_pub.publish(lmsg)
-            self.arm_pub.publish(lmsg)
+        if pub_leader:
+            names = []
+            pos = []
+            if q_deg and len(q_deg) == 5:
+                names.extend(ARM)
+                pos.extend(math.radians(float(v)) for v in q_deg)
+            if grip_deg is not None:
+                names.append(GRIP)
+                pos.append(math.radians(float(grip_deg)))
+            if names:
+                lmsg = JointTrajectory()
+                lmsg.joint_names = names
+                lpt = JointTrajectoryPoint()
+                lpt.positions = pos
+                lpt.time_from_start.sec = sec
+                lpt.time_from_start.nanosec = max(50_000_000, nsec) if sec == 0 else nsec
+                lmsg.points.append(lpt)
+                self.leader_pub.publish(lmsg)
+
+        # 5-joint arm trajectory for omx_f.launch.py (/arm_controller/joint_trajectory)
+        if pub_arm and q_deg and len(q_deg) == 5:
+            amsg = JointTrajectory()
+            amsg.joint_names = list(ARM)
+            apt = JointTrajectoryPoint()
+            apt.positions = [math.radians(float(v)) for v in q_deg]
+            apt.time_from_start.sec = sec
+            apt.time_from_start.nanosec = max(50_000_000, nsec) if sec == 0 else nsec
+            amsg.points.append(apt)
+            self.arm_pub.publish(amsg)
 
         if grip_deg is not None:
             gmsg = JointTrajectory()

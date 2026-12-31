@@ -56,6 +56,7 @@ class OmxRtBridgeNode(Node):
         self.declare_parameter("rx_port", 18701)
         self.declare_parameter("tx_port", 18702)
         self.declare_parameter("dxl_service_name", "dynamixel_hardware_interface/set_dxl_data")
+        self.declare_parameter("trajectory_target", "auto")  # "auto" | "arm" | "leader" | "both"
 
         self.drawing_z = float(self.get_parameter("drawing_z").value)
         self.control_hz = int(self.get_parameter("control_hz").value)
@@ -64,6 +65,7 @@ class OmxRtBridgeNode(Node):
         self.rx_port = int(self.get_parameter("rx_port").value)
         self.tx_port = int(self.get_parameter("tx_port").value)
         self.dxl_srv_name = str(self.get_parameter("dxl_service_name").value)
+        self.trajectory_target = str(self.get_parameter("trajectory_target").value).strip().lower()
 
         # UDP IPC sockets (non-blocking)
         self.udp_tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -298,6 +300,25 @@ class OmxRtBridgeNode(Node):
         else:
             self._send_udp("RESUME")
 
+    def _resolve_traj_targets(self) -> tuple[bool, bool]:
+        """Return (publish_arm, publish_leader) to avoid duplicate trajectory preemption."""
+        if self.trajectory_target == "arm":
+            return True, False
+        if self.trajectory_target == "leader":
+            return False, True
+        if self.trajectory_target == "both":
+            return True, True
+        # "auto": publish only to the topic that currently has an active subscriber
+        leader_subs = self.leader_traj_pub.get_subscription_count()
+        arm_subs = self.arm_traj_pub.get_subscription_count()
+        if leader_subs > 0 and arm_subs == 0:
+            return False, True
+        if arm_subs > 0 and leader_subs == 0:
+            return True, False
+        if leader_subs > 0:
+            return False, True
+        return True, True
+
     def _publish_full_trajectory_file(self, path: str) -> None:
         try:
             jt = JointTrajectory()
@@ -305,6 +326,7 @@ class OmxRtBridgeNode(Node):
             jt6 = JointTrajectory()
             jt6.joint_names = ARM_JOINTS + ["gripper_joint_1"]
             grip_val = self.target_grip_rad if self.target_grip_rad is not None else float(self.last_grip_meas)
+            rows = []
             with open(path, "r", encoding="utf-8") as f:
                 for line in f:
                     vals = line.split()
@@ -312,24 +334,42 @@ class OmxRtBridgeNode(Node):
                         continue
                     t_sec = float(vals[0])
                     qs = [float(x) for x in vals[1:6]]
-                    sec_i = int(t_sec)
-                    nsec_i = int((t_sec - sec_i) * 1e9)
+                    qds = [float(x) for x in vals[6:11]] if len(vals) >= 11 else None
+                    rows.append((t_sec, qs, qds))
+            all_have_vel = bool(rows) and all(r[2] is not None for r in rows)
+            for t_sec, qs, qds in rows:
+                sec_i = int(t_sec)
+                nsec_i = int((t_sec - sec_i) * 1e9)
 
-                    pt = JointTrajectoryPoint()
-                    pt.positions = qs
-                    pt.time_from_start.sec = sec_i
-                    pt.time_from_start.nanosec = nsec_i
-                    jt.points.append(pt)
+                pt = JointTrajectoryPoint()
+                pt.positions = qs
+                if all_have_vel and qds is not None:
+                    pt.velocities = qds
+                pt.time_from_start.sec = sec_i
+                pt.time_from_start.nanosec = nsec_i
+                jt.points.append(pt)
 
-                    pt6 = JointTrajectoryPoint()
-                    pt6.positions = qs + [grip_val]
-                    pt6.time_from_start.sec = sec_i
-                    pt6.time_from_start.nanosec = nsec_i
-                    jt6.points.append(pt6)
+                pt6 = JointTrajectoryPoint()
+                pt6.positions = qs + [grip_val]
+                if all_have_vel and qds is not None:
+                    pt6.velocities = qds + [0.0]
+                pt6.time_from_start.sec = sec_i
+                pt6.time_from_start.nanosec = nsec_i
+                jt6.points.append(pt6)
             if jt.points:
-                self.arm_traj_pub.publish(jt)
-                self.leader_traj_pub.publish(jt6)
-                self.get_logger().info(f"Published unbroken full spline trajectory ({len(jt.points)} pts)")
+                # ROS 2 Jazzy JointTrajectoryController rejects non-zero terminal velocities
+                if all_have_vel:
+                    jt.points[-1].velocities = [0.0] * len(jt.joint_names)
+                    jt6.points[-1].velocities = [0.0] * len(jt6.joint_names)
+                pub_arm, pub_leader = self._resolve_traj_targets()
+                if pub_arm:
+                    self.arm_traj_pub.publish(jt)
+                if pub_leader:
+                    self.leader_traj_pub.publish(jt6)
+                target_label = "both" if (pub_arm and pub_leader) else ("arm" if pub_arm else "leader")
+                self.get_logger().info(
+                    f"Published unbroken full spline trajectory ({len(jt.points)} pts, target={target_label}, vel={all_have_vel})"
+                )
         except Exception as exc:
             self.get_logger().error(f"Failed to publish full trajectory {path}: {exc}")
 
@@ -345,7 +385,7 @@ class OmxRtBridgeNode(Node):
             "profile_vel": pvel,
             "profile_acc": pacc,
             "gripper_current": gcur,
-            "mode": "rust_rt_soft_gain",
+            "mode": "open_loop_fulltraj",
         }
 
     def _poll_rust_udp(self) -> None:

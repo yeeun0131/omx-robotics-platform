@@ -905,27 +905,40 @@ class StudioController:
         if action in ("pid_stock", "pid_tuned"):
             container = str(body.get("container") or pick_default_container(list_running_containers()) or "open_manipulator")
             xacro = "/root/ros2_ws/src/open_manipulator/open_manipulator_description/ros2_control/omx_f.ros2_control.xacro"
+            # Preserve immutable stock backup (.bak.stock) before any modification
+            ensure_bak = (
+                f'if [ ! -f "{xacro}.bak.stock" ]; then '
+                f'if [ -f "{xacro}.bak" ]; then cp -p "{xacro}.bak" "{xacro}.bak.stock"; '
+                f'else cp -p "{xacro}" "{xacro}.bak.stock"; fi; fi; '
+                f'[ ! -f "{xacro}.bak" ] && cp -p "{xacro}.bak.stock" "{xacro}.bak"; '
+            )
             if action == "pid_stock":
                 sh_cmd = (
-                    f'if [ -f "{xacro}.bak" ]; then cp "{xacro}.bak" "{xacro}"; '
-                    f'else sed -i '
-                    f'-e "s|<param name=\\"Position P Gain\\">[0-9]*</param>|<param name=\\"Position P Gain\\">1000</param>|g" '
-                    f'-e "s|<param name=\\"Position I Gain\\">[0-9]*</param>|<param name=\\"Position I Gain\\">1000</param>|g" '
-                    f'-e "s|<param name=\\"Position D Gain\\">[0-9]*</param>|<param name=\\"Position D Gain\\">1200</param>|g" '
-                    f'"{xacro}"; fi'
+                    ensure_bak
+                    + f'if [ -f "{xacro}.bak.stock" ]; then cp "{xacro}.bak.stock" "{xacro}"; '
+                    f'else sed -i -E '
+                    f'-e "s|(<param name=\\"Position P Gain\\">)[0-9]+(</param>)|\\11000\\2|g" '
+                    f'-e "s|(<param name=\\"Position I Gain\\">)[0-9]+(</param>)|\\11000\\2|g" '
+                    f'-e "s|(<param name=\\"Position D Gain\\">)[0-9]+(</param>)|\\11200\\2|g" '
+                    f'-e "s|(<param name=\\"Profile Velocity\\">)[0-9]+(</param>)|\\150\\2|g" '
+                    f'-e "s|(<param name=\\"Profile Acceleration\\">)[0-9]+(</param>)|\\125\\2|g" '
+                    f'"{xacro}"; fi; '
+                    f'grep -E "Position [PID] Gain|Profile (Velocity|Acceleration)" "{xacro}" | head -n 5'
                 )
-                label = "초기 순정 PID (P=1000, I=1000, D=1200)"
+                label = "초기 순정 PID (P=1000, I=1000, D=1200, Profile=50/25)"
             else:
                 sh_cmd = (
-                    f'[ ! -f "{xacro}.bak" ] && cp "{xacro}" "{xacro}.bak"; '
-                    f'cp "{xacro}.bak" "{xacro}"; '
-                    f'sed -i '
-                    f'-e "s|<param name=\\"Position P Gain\\">1000</param>|<param name=\\"Position P Gain\\">950</param>|g" '
-                    f'-e "s|<param name=\\"Position I Gain\\">1000</param>|<param name=\\"Position I Gain\\">300</param>|g" '
-                    f'-e "s|<param name=\\"Position D Gain\\">1200</param>|<param name=\\"Position D Gain\\">500</param>|g" '
-                    f'"{xacro}"'
+                    ensure_bak
+                    + f'sed -i -E '
+                    f'-e "s|(<param name=\\"Position P Gain\\">)[0-9]+(</param>)|\\1950\\2|g" '
+                    f'-e "s|(<param name=\\"Position I Gain\\">)[0-9]+(</param>)|\\1220\\2|g" '
+                    f'-e "s|(<param name=\\"Position D Gain\\">)[0-9]+(</param>)|\\1420\\2|g" '
+                    f'-e "s|(<param name=\\"Profile Velocity\\">)[0-9]+(</param>)|\\170\\2|g" '
+                    f'-e "s|(<param name=\\"Profile Acceleration\\">)[0-9]+(</param>)|\\135\\2|g" '
+                    f'"{xacro}"; '
+                    f'grep -E "Position [PID] Gain|Profile (Velocity|Acceleration)" "{xacro}" | head -n 5'
                 )
-                label = "흔들림 개선 PID (P=950, I=300, D=500)"
+                label = "흔들림 개선 PID (P=950, I=220, D=420, Profile=70/35)"
             res = subprocess.run(
                 ["docker", "exec", container, "bash", "-c", sh_cmd],
                 capture_output=True,
@@ -933,11 +946,17 @@ class StudioController:
                 timeout=8,
                 check=False,
             )
-            ok = res.returncode == 0
+            verify_out = (res.stdout or "").strip()
+            expected_tokens = (
+                (">1000<", ">1200<", ">50<", ">25<")
+                if action == "pid_stock"
+                else (">950<", ">220<", ">420<", ">70<", ">35<")
+            )
+            ok = res.returncode == 0 and all(tok in verify_out for tok in expected_tokens)
             msg = (
-                f"{label} 적용 완료! (T1 또는 리더+팔로워를 다시 켜면 반영됩니다)"
+                f"{label} 적용 및 확인 완료! (T1 또는 리더+팔로워를 다시 켜면 반영됩니다)"
                 if ok
-                else f"PID 변경 실패: {(res.stderr or res.stdout).strip()}"
+                else f"PID 변경 검증 실패: {(res.stderr or verify_out).strip()}"
             )
             self.log(msg, "ok" if ok else "err")
             return ok, msg

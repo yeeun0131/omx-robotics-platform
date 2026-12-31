@@ -78,6 +78,8 @@ JOG_GRIP_MAX_DEG_S = 60.0
 JOG_RAMP_S = 0.12
 JOG_WATCHDOG_S = 0.22
 CONTROL_DT = 0.01  # 100 Hz
+HW_CMD_MIN_INTERVAL_S = 0.04  # 25 Hz throttle for Real HAL to prevent trajectory preemption ripple
+HW_CMD_DURATION_S = 0.06  # 1.5x send interval for smooth interpolation
 
 
 def detect_lan_ips() -> List[str]:
@@ -138,6 +140,7 @@ class PendantController:
         self.virtual_hal = VirtualBackend(init_q, init_grip)
         self.real_hal = RealRosDockerBackend(on_feedback=self._on_real_feedback)
         self.active_mode = "Virtual"  # "Virtual" | "Real"
+        self._last_hw_send_ts = 0.0
 
         # FSM & runtime parameters
         self.op_mode = "Manual"  # "Manual" | "Auto"
@@ -264,8 +267,20 @@ class PendantController:
                 self.grip_deg = float(grip_deg)
                 self._notify()
 
-    def _send_hw(self, q_deg: Sequence[float], grip_deg: float, duration_s: float = 0.04) -> None:
+    def _send_hw(
+        self,
+        q_deg: Sequence[float],
+        grip_deg: float,
+        duration_s: float = HW_CMD_DURATION_S,
+        *,
+        force: bool = True,
+        now: Optional[float] = None,
+    ) -> None:
         if self.active_mode == "Real":
+            ts = time.monotonic() if now is None else now
+            if not force and (ts - self._last_hw_send_ts) < HW_CMD_MIN_INTERVAL_S:
+                return
+            self._last_hw_send_ts = ts
             self.real_hal.send_command(q_deg, grip_deg, duration_s=duration_s)
         else:
             self.virtual_hal.send_command(q_deg, grip_deg, duration_s=duration_s)
@@ -1188,7 +1203,7 @@ class PendantController:
                     self.safe_stop_msg = ""
                 self.q_deg = next_q
                 self.grip_deg = next_grip
-                self._send_hw(self.q_deg, self.grip_deg, duration_s=0.04)
+                self._send_hw(self.q_deg, self.grip_deg, duration_s=HW_CMD_DURATION_S, force=False, now=ts)
                 self._notify()
                 return
 
@@ -1212,8 +1227,9 @@ class PendantController:
 
                 self.q_deg = next_q
                 self.grip_deg = next_grip
-                self._send_hw(self.q_deg, self.grip_deg, duration_s=0.04)
-                if tr.u >= 1.0:
+                is_done = tr.u >= 1.0
+                self._send_hw(self.q_deg, self.grip_deg, duration_s=HW_CMD_DURATION_S, force=is_done, now=ts)
+                if is_done:
                     lbl = tr.label
                     self._traj = None
                     self._traj_paused = False

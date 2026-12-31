@@ -61,6 +61,10 @@ class RosLink:
         msg.joint_names = JOINTS
         point = JointTrajectoryPoint()
         point.positions = [radians(c + 360 * t) for c, t in zip(command, self.turns)]
+        # Give the controller a smooth 1.5x period window (~30 ms) instead of 0-time step jump
+        dur = PERIOD * 1.5
+        point.time_from_start.sec = int(dur)
+        point.time_from_start.nanosec = int((dur - int(dur)) * 1_000_000_000)
         msg.points = [point]
         self.pub.publish(msg)
 
